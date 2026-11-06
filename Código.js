@@ -9,6 +9,8 @@ const SHEET_AUDITORIA = "Auditoria";
 const SHEET_OPERACIONES = "Operaciones";
 const NOMBRES_CONSULTORIOS = ["Consultorio 1","Consultorio 2","Consultorio 3","Consultorio 4"];
 const ROLES_USUARIO = ["admin", "socio", "asistente", "profesional"];
+const VALENTINA_USER_ID = "valentina";
+const SESSION_SIGNING_PROPERTY = "agendaSessionSigningKey_v1";
 const USER_HEADERS = ["id", "nombre", "rol", "contraseña", "correo", "activo"];
 const CACHE_AGENDA_PREFIX = "agenda_v1_";
 const OPERATION_RETENTION_DAYS = 180;
@@ -95,7 +97,7 @@ function login(body) {
     const users = registro.usuarios
       .filter(u => u.activo && (registro.porId[u.idKey] || []).length === 1)
       .map(usuarioPublico);
-    const token = Utilities.base64Encode(`${matchedUser.id}:${matchedUser.rol}:${new Date().toDateString()}`);
+    const token = emitirTokenAgenda(matchedUser);
     return { ok: true, user: matchedUser, token, users };
   }
   return { ok: false, error: "Credenciales incorrectas" };
@@ -104,13 +106,15 @@ function login(body) {
 function validarToken(token) {
   if (!token) return false;
   try {
-    const decoded = Utilities.newBlob(Utilities.base64Decode(token)).getDataAsString();
+    const payload = String(token).split(".")[0];
+    if (!tokenAgendaFirmadoValido(token)) return false;
+    const decoded = Utilities.newBlob(Utilities.base64Decode(payload)).getDataAsString();
     return decoded.split(":")[2] === new Date().toDateString();
   } catch { return false; }
 }
 
 function getUserFromToken(token) {
-  const decoded = Utilities.newBlob(Utilities.base64Decode(token)).getDataAsString();
+  const decoded = Utilities.newBlob(Utilities.base64Decode(String(token).split(".")[0])).getDataAsString();
   const parts = decoded.split(":");
   return { id: String(parts[0] || "").trim(), rol: String(parts[1] || "").trim().toLowerCase() };
 }
@@ -164,7 +168,102 @@ function usuarioEstaActivo(value) {
 }
 
 function usuarioPublico(usuario) {
-  return { id: usuario.id, nombre: usuario.nombre, rol: usuario.rol };
+  return { id: usuario.id, nombre: usuario.nombre, rol: usuario.rol, gestionaJornadasEspeciales: usuarioGestionaEspeciales(usuario) };
+}
+
+function usuarioGestionaEspeciales(usuario) {
+  return usuario.rol === "admin" || (usuario.id === VALENTINA_USER_ID && usuario.rol === "asistente");
+}
+
+function firmaTokenAgenda(payload, key) {
+  return Utilities.computeHmacSha256Signature(payload, key).map(byte => (byte & 255).toString(16).padStart(2, "0")).join("");
+}
+
+function emitirTokenAgenda(usuario) {
+  const props = PropertiesService.getScriptProperties();
+  let key = props.getProperty(SESSION_SIGNING_PROPERTY);
+  if (!key) {
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) throw new Error("El servidor está ocupado. Intenta iniciar sesión de nuevo.");
+    try {
+      key = props.getProperty(SESSION_SIGNING_PROPERTY);
+      if (!key) {
+        key = Utilities.getUuid() + Utilities.getUuid();
+        props.setProperty(SESSION_SIGNING_PROPERTY, key);
+      }
+    } finally { lock.releaseLock(); }
+  }
+  const payload = Utilities.base64Encode(`${usuario.id}:${usuario.rol}:${new Date().toDateString()}`);
+  return payload + "." + firmaTokenAgenda(payload, key);
+}
+
+function tokenAgendaFirmadoValido(token) {
+  const parts = String(token || "").split(".");
+  const key = PropertiesService.getScriptProperties().getProperty(SESSION_SIGNING_PROPERTY);
+  return parts.length === 2 && !!key && firmaTokenAgenda(parts[0], key) === parts[1];
+}
+
+function actorAgendaVerificado(token) {
+  if (!validarToken(token)) return { ok: false, error: "Tu sesión venció. Ingresa de nuevo." };
+  const solicitado = getUserFromToken(token);
+  const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
+  const matches = registro.porId[normalizarUserId(solicitado.id)] || [];
+  if (matches.length !== 1 || matches[0].id !== solicitado.id || !matches[0].activo) {
+    return { ok: false, error: "La cuenta no está disponible. Ingresa de nuevo o consulta con administración." };
+  }
+  const user = usuarioPublico(matches[0]);
+  return { ok: true, user, especiales: tokenAgendaFirmadoValido(token) && usuarioGestionaEspeciales(user) };
+}
+
+function jornadasAgenda(fecha) {
+  const fechaStr = fechaToString(fecha);
+  if (!esFechaValida(fechaStr)) return [];
+  const dia = parseFechaLocal(fechaStr).getDay();
+  return dia >= 1 && dia <= 5
+    ? [{ inicio: 1, fin: 9, paso: 1, especial: false }, { inicio: 12, fin: 20, paso: 2, especial: false }]
+    : [{ inicio: 0, fin: 8, paso: 2, especial: dia === 0 }, { inicio: 12, fin: 20, paso: 2, especial: true }];
+}
+
+function tocaJornadaEspecial(fecha, franja, duracion) {
+  const dia = parseFechaLocal(fechaToString(fecha)).getDay();
+  const inicio = Number(franja), fin = inicio + Number(duracion) / 30;
+  return dia === 0 || (dia === 6 && fin > 12);
+}
+
+function permisoJornadaAgenda(actor, fecha, franja, duracion) {
+  if (tocaJornadaEspecial(fecha, franja, duracion) && !actor.especiales) {
+    return { ok: false, error: "Esta jornada es de gestión exclusiva de administradores y Valentina. Si tienes ese permiso, cierra sesión e ingresa nuevamente." };
+  }
+  return { ok: true };
+}
+
+function validarHorarioAgenda(fecha, franja, duracion, consultorio, esBloqueo) {
+  const fi = Number(franja), dur = Number(duracion), fin = fi + dur / 30;
+  const cons = normalizarConsultorioIndice(consultorio);
+  if (consultorio === "" || consultorio === null || typeof consultorio === "undefined" ||
+      (!(esBloqueo && consultorio === "todos") && (!Number.isInteger(cons) || cons < 0 || cons >= NOMBRES_CONSULTORIOS.length))) {
+    return { ok: false, error: "Selecciona un consultorio válido." };
+  }
+  const jornada = jornadasAgenda(fecha).find(j => fi >= j.inicio && fin <= j.fin);
+  if (franja === "" || !Number.isInteger(fi) || !Number.isFinite(dur) || dur <= 0 || !jornada ||
+      (fi - jornada.inicio) % jornada.paso !== 0 || dur % (jornada.paso * 30) !== 0) {
+    return { ok: false, error: "La reserva o bloqueo debe caber en una sola jornada, respetar sus intervalos y no atravesar el descanso." };
+  }
+  return { ok: true };
+}
+
+function validarDestinoAgenda(actor, fecha, franja, duracion, consultorio, esBloqueo) {
+  const permiso = permisoJornadaAgenda(actor, fecha, franja, duracion);
+  return permiso.ok ? validarHorarioAgenda(fecha, franja, duracion, consultorio, esBloqueo) : permiso;
+}
+
+function permisoReservaOriginal(actor, row) {
+  return permisoJornadaAgenda(actor, row[3], row[4], row[5]);
+}
+
+function permisoBloqueoOriginal(actor, row) {
+  const canonica = bloqueoRowCanonica(row);
+  return permisoJornadaAgenda(actor, canonica[3], canonica[2], canonica[4]);
 }
 
 function leerRegistroUsuarios(ss) {
@@ -754,7 +853,7 @@ function reservaAuditFromRow(row) {
 
 function bloqueoAuditFromRow(row) {
   if (!row) return null;
-  const [id, consultorio, franja, fecha, duracion, nota, activo, repeticion] = row;
+  const [id, consultorio, franja, fecha, duracion, nota, activo, repeticion] = bloqueoRowCanonica(row);
   return {
     id: String(id || ""),
     consultorio: String(consultorio || ""),
@@ -834,8 +933,12 @@ function uniqueSheetName(ss, baseName) {
 
 function crearReserva(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     const { consultorio, fecha, franja, duracion, nota } = body;
+    const destino = validarDestinoAgenda(actor, fecha, franja, duracion, consultorio, false);
+    if (!destino.ok) return destino;
     if (user.rol === "asistente" && !body.targetUserId) return { ok: false, error: "Selecciona profesional" };
     const requestedUserId = (esRolOperativo(user) && body.targetUserId) ? body.targetUserId : user.id;
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -848,6 +951,8 @@ function crearReserva(body, token) {
     const sheet = ss.getSheetByName(SHEET_RESERVAS);
     const yaCreada = buscarFilaPorId(sheet, operacion.elementoId);
     if (yaCreada) {
+      const permiso = permisoReservaOriginal(actor, yaCreada.row);
+      if (!permiso.ok) return permiso;
       if (!esRolOperativo(user) && String(yaCreada.row[2]) !== user.id) return { ok: false, error: "Sin permiso" };
       const despuesExistente = reservaAuditFromRow(yaCreada.row);
       registrarAuditoriaUnaVez(user, "crear", "reserva", operacion.elementoId, `creó reserva de ${resumenReservaAudit(despuesExistente)}`, null, despuesExistente, operacion.operationId);
@@ -878,18 +983,27 @@ function crearReserva(body, token) {
 
 function editarReserva(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_RESERVAS);
     const data = sheet.getDataRange().getValues();
 
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) !== String(body.id)) continue;
+      const permiso = permisoReservaOriginal(actor, data[i]);
+      if (!permiso.ok) return permiso;
       if (!esRolOperativo(user) && user.id !== String(data[i][2])) return { ok: false, error: "Sin permiso" };
       if (!rowActiva(data[i][7])) return conflictoActualizado("reserva");
       if (Number(data[i][5]) === Number(body.duracion) && String(data[i][6] || "") === String(body.nota || "")) {
         return { ok: true, idempotent: true, version: rowVersion("reserva", data[i]) };
       }
       if (!versionEsperadaCoincide(body, "reserva", data[i])) return conflictoActualizado("reserva");
+      if (Number(body.duracion) !== Number(data[i][5])) {
+        const destino = validarDestinoAgenda(actor, data[i][3], data[i][4], body.duracion, data[i][1], false);
+        if (!destino.ok) return destino;
+        if (estaBloquado(data[i][1], data[i][3], data[i][4], body.duracion)) return { ok: false, error: "Franja bloqueada" };
+      }
       if (hayConflicto(data[i][1], data[i][3], data[i][4], body.duracion, body.id)) return { ok: false, error: "Conflicto de horario" };
       const antes = reservaAuditFromRow(data[i]);
       sheet.getRange(i + 1, 6).setValue(body.duracion);
@@ -905,12 +1019,17 @@ function editarReserva(body, token) {
 
 function cambiarEstado(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_RESERVAS);
     const data = sheet.getDataRange().getValues();
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) !== String(body.id)) continue;
+      const permiso = permisoReservaOriginal(actor, data[i]);
+      if (!permiso.ok) return permiso;
       if (!rowActiva(data[i][7])) return conflictoActualizado("reserva");
+      if (!["confirmada", "cancelada"].includes(body.estado)) return { ok: false, error: "Estado de reserva inválido." };
       const propietario = String(data[i][2]);
       // Admin puede cambiar cualquier estado. Asistente puede cancelar cualquiera. El dueño solo puede cancelar la suya.
       if (user.rol === "asistente") {
@@ -939,15 +1058,21 @@ function cambiarEstado(body, token) {
 
 function moverReserva(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_RESERVAS);
     const data = sheet.getDataRange().getValues();
 
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) !== String(body.id)) continue;
+      const permiso = permisoReservaOriginal(actor, data[i]);
+      if (!permiso.ok) return permiso;
       if (!esRolOperativo(user) && user.id !== String(data[i][2])) return { ok: false, error: "Sin permiso" };
       if (!rowActiva(data[i][7])) return conflictoActualizado("reserva");
       const dur = Number(data[i][5]);
+      const destino = validarDestinoAgenda(actor, body.fecha, body.franja, dur, body.consultorio, false);
+      if (!destino.ok) return destino;
       const consultorioNombre = NOMBRES_CONSULTORIOS[Number(body.consultorio)] || String(body.consultorio);
       const mismoDestino = normalizarConsultorioIndice(data[i][1]) === normalizarConsultorioIndice(consultorioNombre) &&
         fechaToString(data[i][3]) === fechaToString(body.fecha) && Number(data[i][4]) === Number(body.franja);
@@ -970,10 +1095,19 @@ function moverReserva(body, token) {
 
 function copiarReserva(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_RESERVAS);
     const data = sheet.getDataRange().getValues();
+    const original = data.slice(1).find(row => String(row[0]) === String(body.id));
+    if (original) {
+      const permiso = permisoReservaOriginal(actor, original);
+      if (!permiso.ok) return permiso;
+      const destino = validarDestinoAgenda(actor, body.fecha, body.franja, original[5], body.consultorio, false);
+      if (!destino.ok) return destino;
+    }
     const payload = {
       sourceId: String(body.id || ""), consultorio: String(body.consultorio),
       fecha: fechaToString(body.fecha), franja: Number(body.franja)
@@ -982,6 +1116,8 @@ function copiarReserva(body, token) {
     if (!operacion.ok) return operacion;
     const yaCreada = buscarFilaPorId(sheet, operacion.elementoId);
     if (yaCreada) {
+      const permiso = permisoReservaOriginal(actor, yaCreada.row);
+      if (!permiso.ok) return permiso;
       if (!esRolOperativo(user) && String(yaCreada.row[2]) !== user.id) return { ok: false, error: "Sin permiso" };
       const source = data.find(row => String(row[0]) === String(body.id));
       const despuesExistente = reservaAuditFromRow(yaCreada.row);
@@ -993,6 +1129,7 @@ function copiarReserva(body, token) {
 
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) !== String(body.id)) continue;
+      if (!rowActiva(data[i][7])) return conflictoActualizado("reserva");
       const [, , userId, , , duracion, nota, , tipo] = data[i];
       if (!esRolOperativo(user) && user.id !== String(userId)) return { ok: false, error: "Sin permiso" };
       const identidad = resolverUsuarioUnico(ss, userId, { rol: "profesional" });
@@ -1017,12 +1154,16 @@ function copiarReserva(body, token) {
 
 function eliminarReserva(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_RESERVAS);
     const data = sheet.getDataRange().getValues();
 
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) !== String(body.id)) continue;
+      const permiso = permisoReservaOriginal(actor, data[i]);
+      if (!permiso.ok) return permiso;
       const estado = String(data[i][9] || "confirmada").trim().toLowerCase();
       if (estado !== "cancelada") return { ok: false, error: "Solo se pueden eliminar reservas canceladas" };
       if (!puedeEliminarReservaCancelada(user)) return { ok: false, error: "Sin permiso para eliminar reservas canceladas" };
@@ -1062,6 +1203,7 @@ function ensureBloqueosSheet(ss) {
 }
 
 function bloqueoFromRow(row) {
+  row = bloqueoRowCanonica(row);
   const [id, consultorio, franja, fecha, duracion, nota, activo, repeticion] = row;
   if (!id || activo === false || String(activo).toUpperCase() === "FALSE") return null;
   let consultorioIdx = consultorio === "todos" ? "todos" : Number(consultorio);
@@ -1076,6 +1218,18 @@ function bloqueoFromRow(row) {
   };
 }
 
+function bloqueoTieneOrdenAntiguo(row) {
+  return esFechaValida(fechaToString(row[2])) && esFranjaValida(row[3]);
+}
+
+function bloqueoRowCanonica(row) {
+  if (!bloqueoTieneOrdenAntiguo(row)) return row;
+  const canonica = row.slice();
+  canonica[2] = row[3];
+  canonica[3] = row[2];
+  return canonica;
+}
+
 function rowActiva(value) {
   return value !== false && String(value).toUpperCase() !== "FALSE";
 }
@@ -1085,6 +1239,7 @@ function normalizarConsultorioBloqueo(consultorio) {
 }
 
 function rowVersion(tipo, row) {
+  if (tipo === "bloqueo") row = bloqueoRowCanonica(row);
   const values = tipo === "reserva"
     ? [String(row[0] || ""), normalizarConsultorioIndice(row[1]), String(row[2] || ""), fechaToString(row[3]), Number(row[4]), Number(row[5]), String(row[6] || ""), rowActiva(row[7]), String(row[8] || "normal"), String(row[9] || "confirmada").trim().toLowerCase()]
     : [String(row[0] || ""), normalizarConsultorioBloqueo(row[1]), Number(row[2]), fechaToString(row[3]), Number(row[4]), String(row[5] || ""), rowActiva(row[6]), String(row[7] || "ninguna")];
@@ -1114,14 +1269,23 @@ function conflictoActualizado(tipo) {
 
 function crearBloqueo(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     if (!puedeGestionarBloqueos(user)) return { ok: false, error: "Solo admin o asistente" };
+    const destino = validarDestinoAgenda(actor, body.fecha, body.franja, body.duracion, body.consultorio, true);
+    if (!destino.ok) return destino;
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ensureBloqueosSheet(ss);
     const consultorioVal = body.consultorio === "todos" ? "todos"
       : (NOMBRES_CONSULTORIOS[Number(body.consultorio)] || String(body.consultorio));
     const esCopia = String(body.operationKind || "") === "copiar";
+    const original = esCopia ? buscarFilaPorId(sheet, body.sourceId) : null;
+    if (original) {
+      const permiso = permisoBloqueoOriginal(actor, original.row);
+      if (!permiso.ok) return permiso;
+    }
     const accionOperacion = esCopia ? "copiarBloqueo" : "crearBloqueo";
     const payload = {
       sourceId: esCopia ? String(body.sourceId || "") : "",
@@ -1132,6 +1296,8 @@ function crearBloqueo(body, token) {
     if (!operacion.ok) return operacion;
     const yaCreado = buscarFilaPorId(sheet, operacion.elementoId);
     if (yaCreado) {
+      const permiso = permisoBloqueoOriginal(actor, yaCreado.row);
+      if (!permiso.ok) return permiso;
       const despuesExistente = bloqueoAuditFromRow(yaCreado.row);
       const resumen = esCopia ? `copió bloqueo · ${resumenBloqueoAudit(despuesExistente)}` : `creó bloqueo · ${resumenBloqueoAudit(despuesExistente)}`;
       registrarAuditoriaUnaVez(user, "crear", "bloqueo", operacion.elementoId, resumen, null, despuesExistente, operacion.operationId);
@@ -1139,7 +1305,7 @@ function crearBloqueo(body, token) {
       invalidateAgendaCache();
       return { ok: true, id: operacion.elementoId, idempotent: true };
     }
-    if (esCopia && !buscarFilaPorId(sheet, body.sourceId)) return { ok: false, error: "El bloqueo original ya no está disponible. Cópialo nuevamente." };
+    if (esCopia && (!original || !rowActiva(original.row[6]))) return { ok: false, error: "El bloqueo original ya no está disponible. Cópialo nuevamente." };
 
     iniciarOperacionCreacion(ss, operacion, user, accionOperacion, "bloqueo");
     const id = operacion.elementoId;
@@ -1156,13 +1322,17 @@ function crearBloqueo(body, token) {
 
 function eliminarBloqueo(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     if (!puedeGestionarBloqueos(user)) return { ok: false, error: "Solo admin o asistente" };
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_BLOQUEOS);
     if (!sheet) return { ok: false, error: "No existe hoja de bloqueos" };
     const data = sheet.getDataRange().getValues();
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) === String(body.id)) {
+        const permiso = permisoBloqueoOriginal(actor, data[i]);
+        if (!permiso.ok) return permiso;
         if (!rowActiva(data[i][6])) return { ok: true, idempotent: true };
         if (!versionEsperadaCoincide(body, "bloqueo", data[i])) return conflictoActualizado("bloqueo");
         const antes = bloqueoAuditFromRow(data[i]);
@@ -1179,7 +1349,9 @@ function eliminarBloqueo(body, token) {
 
 function moverBloqueo(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     if (!puedeGestionarBloqueos(user)) return { ok: false, error: "Solo admin o asistente" };
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_BLOQUEOS);
     if (!sheet) return { ok: false, error: "No existe hoja de bloqueos" };
@@ -1189,15 +1361,21 @@ function moverBloqueo(body, token) {
 
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) === String(body.id)) {
+        const permiso = permisoBloqueoOriginal(actor, data[i]);
+        if (!permiso.ok) return permiso;
+        const anterior = bloqueoRowCanonica(data[i]);
+        const destino = validarDestinoAgenda(actor, body.fecha, body.franja, anterior[4], body.consultorio, true);
+        if (!destino.ok) return destino;
         if (!rowActiva(data[i][6])) return conflictoActualizado("bloqueo");
         const mismoDestino = normalizarConsultorioBloqueo(data[i][1]) === normalizarConsultorioBloqueo(consultorioVal) &&
-          fechaToString(data[i][3]) === fechaToString(body.fecha) && Number(data[i][2]) === Number(body.franja);
+          fechaToString(anterior[3]) === fechaToString(body.fecha) && Number(anterior[2]) === Number(body.franja);
         if (mismoDestino) return { ok: true, idempotent: true, id: String(body.id), version: rowVersion("bloqueo", data[i]) };
         if (!versionEsperadaCoincide(body, "bloqueo", data[i])) return conflictoActualizado("bloqueo");
         const antes = bloqueoAuditFromRow(data[i]);
         sheet.getRange(i + 1, 2).setValue(consultorioVal);
-        sheet.getRange(i + 1, 3).setValue(body.franja);
-        sheet.getRange(i + 1, 4).setValue(body.fecha);
+        const antiguo = bloqueoTieneOrdenAntiguo(data[i]);
+        sheet.getRange(i + 1, antiguo ? 4 : 3).setValue(body.franja);
+        sheet.getRange(i + 1, antiguo ? 3 : 4).setValue(body.fecha);
         const despues = bloqueoAuditFromRow([data[i][0],consultorioVal,body.franja,body.fecha,data[i][4],data[i][5],data[i][6],data[i][7]]);
         registrarAuditoria(user, "mover", "bloqueo", String(body.id), `movió bloqueo · ${resumenBloqueoAudit(antes)} → ${despues.consultorio} · ${despues.fecha} · ${despues.hora}`, antes, despues);
         invalidateAgendaCache();
@@ -1423,8 +1601,8 @@ function verificarReservasIntegridad(informe, hoja, usuarios) {
     if (!["confirmada", "cancelada"].includes(reserva.estado)) { valida = false; agregarHallazgoIntegridad(informe, "critico", hoja.nombre, item.fila, reserva.id, "reserva_estado_invalido", "Estado de reserva desconocido."); }
     if (!["normal", "preestablecida"].includes(reserva.tipo)) agregarHallazgoIntegridad(informe, "advertencia", hoja.nombre, item.fila, reserva.id, "reserva_tipo_desconocido", "Tipo de reserva desconocido.");
     if (esFechaValida(reserva.fecha) && esFranjaValida(reserva.franja) && esDuracionValida(reserva.duracion, reserva.franja)) {
-      const dia = parseFechaLocal(reserva.fecha).getDay();
-      if (dia === 0 || (dia === 6 && reserva.franja * 30 + reserva.duracion > 240)) agregarHallazgoIntegridad(informe, "advertencia", hoja.nombre, item.fila, reserva.id, "reserva_fuera_horario", "Reserva fuera del horario visible habitual de la agenda.");
+      const horario = validarHorarioAgenda(reserva.fecha, reserva.franja, reserva.duracion, reserva.consultorio, false);
+      if (!horario.ok) agregarHallazgoIntegridad(informe, "advertencia", hoja.nombre, item.fila, reserva.id, "reserva_fuera_horario", "Registro anterior incompatible con las jornadas actuales; conserva su horario original y requiere revisión manual.");
     }
     agruparIntegridad(result.porId, reserva.id, reserva);
     if (reserva.id) result.ids[reserva.id] = true;
@@ -1464,7 +1642,8 @@ function verificarBloqueosIntegridad(informe, hoja) {
   validarEncabezadosIntegridad(informe, hoja, ["id", "consultorio", "franja", "fecha", "duracion", "nota", ["activo", "activa"], "repeticion"]);
   const duplicados = {};
   hoja.filas.forEach(item => {
-    const row = item.values;
+    const row = bloqueoRowCanonica(item.values);
+    if (bloqueoTieneOrdenAntiguo(item.values)) agregarHallazgoIntegridad(informe, "informativo", hoja.nombre, item.fila, row[0], "bloqueo_orden_antiguo", "Formato antiguo de fecha/franja reconocido sin modificar la fila.");
     const consultorioRaw = String(row[1] === null || typeof row[1] === "undefined" ? "" : row[1]).trim();
     const franjaRaw = String(row[2] === null || typeof row[2] === "undefined" ? "" : row[2]).trim();
     const duracionRaw = String(row[4] === null || typeof row[4] === "undefined" ? "" : row[4]).trim();
@@ -1961,7 +2140,9 @@ function limitarEjemplos(items) {
 // ── Reservas preestablecidas ──────────────────────────────────
 function generarPreestablecidas(body, token) {
   return withWriteLock(function() {
-    const user = getUserFromToken(token);
+    const actor = actorAgendaVerificado(token);
+    if (!actor.ok) return actor;
+    const user = actor.user;
     if (user.rol !== "admin") return { ok: false, error: "Solo admin" };
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -2070,7 +2251,7 @@ function estaBloquado(consultorio, fecha, franja, duracion) {
   const diaSemana = parseFechaLocal(fechaStr).getDay();
 
   for (let i = 1; i < data.length; i++) {
-    const [id, cons, fra, fec, dur, , activo, repeticion] = data[i];
+    const [id, cons, fra, fec, dur, , activo, repeticion] = bloqueoRowCanonica(data[i]);
     if (!activo || activo === false || String(activo).toUpperCase() === "FALSE") continue;
 
     if (cons !== "todos") {

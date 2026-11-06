@@ -119,6 +119,8 @@ button:disabled{opacity:0.5;cursor:default;}
 .agenda-cell.blocked{background:repeating-linear-gradient(135deg,rgba(201,173,88,0.12) 0,rgba(201,173,88,0.12) 7px,rgba(251,246,232,0.52) 7px,rgba(251,246,232,0.52) 15px)!important;box-shadow:inset 0 0 0 1px rgba(201,173,88,0.22);}
 .agenda-cell.syncing::after{content:"";position:absolute;inset:3px;border-radius:6px;border:1px dashed var(--muted);pointer-events:none;}
 .agenda-cell.unavailable{background:#eef3f6!important;cursor:not-allowed;}
+.agenda-cell.special{box-shadow:inset 0 0 0 1px #b8a6cc;}
+.special-label{font-size:11px;line-height:1.4;color:#715486;overflow-wrap:anywhere;}
 .agenda-name{display:inline-block;max-width:100%;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,0.72);line-height:1.2;color:var(--navy);font-weight:800;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .agenda-name.cancelled{color:var(--cancelled-text);text-decoration:line-through;background:rgba(255,255,255,0.55);}
 .agenda-block-label{display:inline-block;max-width:100%;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,0.58);color:#7d6a3d;font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;opacity:0.82;}
@@ -133,9 +135,9 @@ button:disabled{opacity:0.5;cursor:default;}
   input,select{min-height:42px;font-size:16px;}
   .app-topbar{margin:-0.75rem -0.75rem 14px;padding:10px 0.75rem;}
   .topbar-row{align-items:flex-start;flex-direction:column;}
-  .brand-group{width:100%;min-width:0;justify-content:space-between;align-items:flex-start;}
+  .brand-group{width:100%;min-width:0;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;}
   .brand-title{font-size:16px;}
-  .user-pill{max-width:100%;font-size:11px;}
+  .user-pill{min-width:0;max-width:100%;font-size:11px;}
   .tabs{width:100%;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;padding-bottom:4px;-webkit-overflow-scrolling:touch;}
   .tab-button{flex:0 0 auto;}
   .notice{align-items:flex-start;}
@@ -162,11 +164,11 @@ const{useState,useEffect,useCallback,useMemo,useRef}=React;
 const SCRIPT_URL="https://script.google.com/macros/s/AKfycbwtbD8VGPkhFg0nMuRW2uvIjLnLlVXclYvqRlyqgYpz_kKNLxSX2FrYCdmwW8mQhudv/exec";
 const CONS=["Consultorio 1","Consultorio 2","Consultorio 3","Consultorio 4"];
 const CONS_COLORS=["#1B3A6B","#0f6e56","#9B3FA0","#b07800"];
-const DIAS=["Lun","Mar","Mié","Jue","Vie","Sáb"];
-const DIAS_FULL=["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
+const DIAS=["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"];
+const DIAS_FULL=["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
 const USER_COLORS=["#1B3A6B","#2a7ab5","#0f6e56","#9B3FA0","#b07800","#c05000","#1a6b5a","#8B2252","#3a6b1B","#005a8b","#6b3a1B","#1B5a6b","#5a1B6b","#6b5a1B","#2a5298","#4a7820"];
 const FRANJAS=Array.from({length:20},(_,i)=>{const h=Math.floor(8+i/2),m=i%2===0?"00":"30";return `${String(h).padStart(2,"0")}:${m}`;});
-const SESSION_KEY="psiq_v6";
+const SESSION_KEY="psiq_v7";
 const TODAS_FILTROS_KEY="psiq_todas_filtros_v1";
 const DEFAULT_TODAS_FILTROS={profesional:"todos",consultorio:"todos",estado:"todos",texto:"",alcance:"semana",desde:"",hasta:""};
 const LOGIN_TIMEOUT_MS=15000;
@@ -196,7 +198,36 @@ function getWeekDates(base){
   const d=new Date(base),diff=d.getDay()===0?-6:1-d.getDay(),mon=new Date(d);
   mon.setDate(d.getDate()+diff);
   mon.setHours(0,0,0,0);
-  return Array.from({length:6},(_,i)=>{const nd=new Date(mon);nd.setDate(mon.getDate()+i);return nd;});
+  return Array.from({length:7},(_,i)=>{const nd=new Date(mon);nd.setDate(mon.getDate()+i);return nd;});
+}
+function jornadasAgenda(fecha){
+  const [y,m,d]=String(fecha||"").split("-").map(Number);
+  const dia=new Date(y,m-1,d).getDay();
+  return dia>=1&&dia<=5
+    ?[{inicio:1,fin:9,paso:1,especial:false},{inicio:12,fin:20,paso:2,especial:false}]
+    :[{inicio:0,fin:8,paso:2,especial:dia===0},{inicio:12,fin:20,paso:2,especial:true}];
+}
+function tocaJornadaEspecial(item){
+  const [y,m,d]=String(item?.fecha||"").split("-").map(Number);
+  const dia=new Date(y,m-1,d).getDay();
+  return dia===0||(dia===6&&Number(item.franja)+Number(item.duracion)/30>12);
+}
+function horarioAgendaValido(fecha,fi,dur){
+  const j=jornadasAgenda(fecha).find(j=>fi>=j.inicio&&fi+dur/30<=j.fin);
+  return Number.isInteger(fi)&&dur>0&&!!j&&(fi-j.inicio)%j.paso===0&&dur%(j.paso*30)===0;
+}
+function horaFranja(fi){
+  const minutos=480+Number(fi)*30;
+  return Number.isFinite(minutos)?`${String(Math.floor(minutos/60)).padStart(2,"0")}:${String(minutos%60).padStart(2,"0")}`:"Hora no disponible";
+}
+function iniciosAgenda(fecha,especiales){
+  return jornadasAgenda(fecha).filter(j=>!j.especial||especiales).flatMap(j=>Array.from({length:(j.fin-j.inicio)/j.paso},(_,i)=>j.inicio+i*j.paso));
+}
+function finalesAgenda(fecha,fi,especiales){
+  const j=jornadasAgenda(fecha).find(j=>fi>=j.inicio&&fi<j.fin&&(!j.especial||especiales));
+  if(!j)return [];
+  const primero=fi+j.paso;
+  return Array.from({length:Math.max(0,Math.floor((j.fin-primero)/j.paso)+1)},(_,i)=>primero+i*j.paso);
 }
 function fmt(d){return `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}`;}
 function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;}
@@ -289,7 +320,7 @@ function App(){
   const [clipboard,setClipboard]=useState(null); // {type:"reserva"|"bloqueo", item}
   const [retryOperation,setRetryOperation]=useState(null);
   const [isMobile,setIsMobile]=useState(()=>window.innerWidth<=720);
-  const [mobileDia,setMobileDia]=useState(()=>Math.min(Math.max((new Date().getDay()||1)-1,0),5));
+  const [mobileDia,setMobileDia]=useState(()=>(new Date().getDay()+6)%7);
   const pollRef=useRef(null);
   const pollRefreshInFlightRef=useRef(false);
   const loginInFlightRef=useRef(false);
@@ -318,7 +349,7 @@ function App(){
 
   const weekDates=getWeekDates(weekBase);
   const weekStart=dateKey(weekDates[0]);
-  const weekEnd=dateKey(weekDates[5]);
+  const weekEnd=dateKey(weekDates[6]);
   const currentRole=String(currentUser?.rol||"").trim().toLowerCase();
   const isAdmin=currentRole==="admin";
   const isAssistant=currentRole==="asistente";
@@ -326,6 +357,11 @@ function App(){
   const canOperateReservations=isAdmin||isAssistant;
   const canCreateForOthers=isAdmin||isAssistant;
   const canManageBlocks=isAdmin||isAssistant;
+  const canManageSpecial=currentUser?.gestionaJornadasEspeciales===true;
+  const canManageSchedule=item=>!tocaJornadaEspecial(item)||canManageSpecial;
+  const canEditReserva=item=>!!item&&canManageSchedule(item)&&(canOperateReservations||currentUser?.id===item.userId);
+  const canDeleteReserva=item=>!!item&&item.estado==="cancelada"&&canDeleteCancelledReservations&&canManageSchedule(item);
+  const canManageBlock=item=>!!item&&canManageBlocks&&canManageSchedule(item);
   const canDeleteCancelledReservations=isAdmin||isAssistant||currentRole==="profesional";
   const canViewAllReservations=isSocio||isAssistant;
   const canViewActivity=isSocio||isAssistant;
@@ -524,7 +560,7 @@ function App(){
     const today=new Date();
     if(reporteFiltros.periodo==="semana"){
       const days=getWeekDates(today);
-      return {desde:dateKey(days[0]),hasta:dateKey(days[5])};
+      return {desde:dateKey(days[0]),hasta:dateKey(days[6])};
     }
     if(reporteFiltros.periodo==="mes"){
       const desde=new Date(today.getFullYear(),today.getMonth(),1);
@@ -690,6 +726,36 @@ function App(){
       return s<r.franja*30+r.duracion&&e>r.franja*30;
     });
   };
+  const validarHorarioLocal=(fecha,fi,dur)=>{
+    if(!canManageSchedule({fecha,franja:fi,duracion:dur})){
+      setError("Jornada de gestión exclusiva de administradores y Valentina.");return false;
+    }
+    if(!horarioAgendaValido(fecha,fi,dur)){
+      setError("El horario completo debe caber en una sola jornada y respetar sus intervalos, sin atravesar el descanso.");return false;
+    }
+    return true;
+  };
+  const bloqueoEnHorarioLocal=(cons,fecha,fi,dur)=>Array.from({length:Math.ceil(dur/30)},(_,i)=>fi+i).some(f=>isBlocked(cons,fecha,f));
+  const comprobarGestionLocal=(item,tipo="reserva")=>{
+    if(tipo==="bloqueo"?canManageBlock(item):canEditReserva(item))return true;
+    setError("No tienes permiso para modificar este elemento en esta jornada.");return false;
+  };
+  const celdaHorario=(cons,fecha,fi)=>{
+    const r=getReserva(cons,fecha,fi),b=getBloqueoAt(cons,fecha,fi);
+    const j=jornadasAgenda(fecha).find(j=>fi>=j.inicio&&fi<j.fin);
+    const especial=tocaJornadaEspecial({fecha,franja:fi,duracion:30});
+    if(!j&&!r&&!b)return {cerrada:true,especial,rowSpan:1};
+    if(j?.paso===2){
+      const inicio=j.inicio+Math.floor((fi-j.inicio)/2)*2;
+      const unir=getReserva(cons,fecha,inicio)===getReserva(cons,fecha,inicio+1)&&getBloqueoAt(cons,fecha,inicio)===getBloqueoAt(cons,fecha,inicio+1);
+      if(unir)return {oculta:fi!==inicio,rowSpan:2,especial};
+    }
+    return {rowSpan:1,especial};
+  };
+  const cambiarInicioReserva=value=>setForm(f=>{
+    const finales=finalesAgenda(modal.fecha,Number(value),canManageSpecial);
+    return {...f,franjaInicio:value,franjaFin:String(finales.includes(Number(f.franjaFin))?f.franjaFin:finales[0]??"")};
+  });
 
   const hasUnresolvedCreation=()=>{
     if(!retryOperation)return false;
@@ -727,6 +793,8 @@ function App(){
     const fi=Number(form.franjaInicio),ff=Number(form.franjaFin);
     if(ff<=fi){setConflict(true);return;}
     const dur=(ff-fi)*30;
+    if(!validarHorarioLocal(modal.fecha,fi,dur))return;
+    if(bloqueoEnHorarioLocal(modal.consultorio,modal.fecha,fi,dur)){setError("Franja bloqueada.");return;}
     if(hasConflictLocal(modal.consultorio,modal.fecha,fi,dur)){setConflict(true);return;}
     formActionInFlightRef.current=true;
     setLoading(true);
@@ -747,10 +815,12 @@ function App(){
   };
   const handleUpdate=async()=>{
     if(formActionInFlightRef.current)return;
+    if(!comprobarGestionLocal(modal.reserva))return;
     if(isSyncing(modal.reserva.id)){setError("La reserva aún se está sincronizando. Intenta de nuevo en unos segundos.");return;}
     const fi=Number(form.franjaInicio),ff=Number(form.franjaFin);
     if(ff<=fi){setConflict(true);return;}
     const dur=(ff-fi)*30;
+    if(dur!==modal.reserva.duracion&&!validarHorarioLocal(modal.fecha,fi,dur))return;
     if(hasConflictLocal(modal.consultorio,modal.fecha,fi,dur,modal.reserva.id)){setConflict(true);return;}
     formActionInFlightRef.current=true;
     setLoading(true);
@@ -770,6 +840,7 @@ function App(){
     if(isSyncing(id)){setError("La reserva aún se está sincronizando. Intenta de nuevo en unos segundos.");fetchAll(token);return;}
     const previous=reservas.find(r=>r.id===id);
     if(!previous){setError("Esta reserva ya no está disponible. La agenda se actualizó.");fetchAll(token,true);return;}
+    if(!comprobarGestionLocal(previous))return;
     beginSync(id,estado==="cancelada"?"Cancelando...":"Confirmando...");
     markLocalChange();
     setReservas(prev=>prev.map(r=>r.id===id?{...r,estado}:r));
@@ -787,8 +858,9 @@ function App(){
     const previous=reservas.find(r=>r.id===id);
     if(!previous){setError("No se encontró la reserva. Actualiza la agenda e intenta nuevamente.");return;}
     if(previous.estado!=="cancelada"){setError("Solo se pueden eliminar reservas canceladas.");return;}
-    const horaInicio=FRANJAS[previous.franja]||"Hora no disponible";
-    const horaFin=FRANJAS[previous.franja+previous.duracion/30]||"18:00";
+    if(!canDeleteReserva(previous)){setError("No tienes permiso para eliminar esta reserva en esta jornada.");return;}
+    const horaInicio=horaFranja(previous.franja);
+    const horaFin=horaFranja(previous.franja+previous.duracion/30);
     const confirmar=window.confirm([
       "¿Eliminar esta reserva cancelada?",
       "",
@@ -816,6 +888,8 @@ function App(){
   // Drag & drop
   const onDragStart=(e,type,id)=>{
     if(isSyncing(id)){e.preventDefault();setError("Ese elemento aún se está guardando.");return;}
+    const item=(type==="reserva"?reservas:bloqueos).find(item=>item.id===id);
+    if(!comprobarGestionLocal(item,type)){e.preventDefault();return;}
     setDragItem({type,id});e.dataTransfer.effectAllowed="move";
   };
   const onDragOver=e=>{e.preventDefault();const cls=dragItem?.type==="bloqueo"?"drop-target-blocked":"drop-target";e.currentTarget.classList.add(cls);};
@@ -823,12 +897,14 @@ function App(){
   const onDrop=async(e,cons,fecha,fi)=>{
     e.preventDefault();e.currentTarget.classList.remove("drop-target","drop-target-blocked");
     if(!dragItem)return;
+    const item=(dragItem.type==="reserva"?reservas:bloqueos).find(item=>item.id===dragItem.id);
+    if(!comprobarGestionLocal(item,dragItem.type)||!validarHorarioLocal(fecha,fi,item.duracion)){setDragItem(null);return;}
     if(isSyncing(dragItem.id)){setError("Este elemento aún se está sincronizando. Intenta de nuevo en unos segundos.");setDragItem(null);fetchAll(token);return;}
     beginSync(dragItem.id,"Moviendo...");
     if(dragItem.type==="reserva"){
       const r=reservas.find(x=>x.id===dragItem.id);
       if(!r||r.consultorio===cons&&r.fecha===fecha&&r.franja===fi){endSync(dragItem.id);setDragItem(null);return;}
-      if(isBlocked(cons,fecha,fi)){setError("Franja bloqueada");endSync(dragItem.id);setDragItem(null);return;}
+      if(bloqueoEnHorarioLocal(cons,fecha,fi,r.duracion)){setError("Franja bloqueada");endSync(dragItem.id);setDragItem(null);return;}
       if(hasConflictLocal(cons,fecha,fi,r.duracion,r.id)){setError("Conflicto de horario");endSync(dragItem.id);setDragItem(null);return;}
       const previous=r;
       // Optimista
@@ -869,11 +945,14 @@ function App(){
 
   // Copiar/pegar
   const handleCopy=(type,item)=>{
+    if(!comprobarGestionLocal(item,type))return;
     if(isSyncing(item?.id)){setError("Este elemento aún se está sincronizando. Intenta de nuevo en unos segundos.");fetchAll(token);return;}
     setClipboard({type,item});showToast(`${type==="bloqueo"?"Bloqueo":"Reserva"} copiado — clic en celda destino`);
   };
   const handlePaste=async(cons,fecha,fi)=>{
     if(!clipboard)return;
+    if(!comprobarGestionLocal(clipboard.item,clipboard.type)||!validarHorarioLocal(fecha,fi,clipboard.item.duracion))return;
+    if(clipboard.type==="reserva"&&(bloqueoEnHorarioLocal(cons,fecha,fi,clipboard.item.duracion)||hasConflictLocal(cons,fecha,fi,clipboard.item.duracion))){setError("El horario de destino no está disponible.");return;}
     if(hasUnresolvedCreation())return;
     if(pasteInFlightRef.current)return;
     if(isSyncing(clipboard.item?.id)){setClipboard(null);setError("El elemento copiado aún se estaba sincronizando. Intenta copiarlo de nuevo.");fetchAll(token);return;}
@@ -900,6 +979,7 @@ function App(){
     if(formActionInFlightRef.current)return;
     const fi=Number(bForm.franjaInicio),ff=Number(bForm.franjaFin);
     if(ff<=fi)return;
+    if(!canManageBlocks||!validarHorarioLocal(bloqueoModal.fecha,fi,(ff-fi)*30))return;
     formActionInFlightRef.current=true;
     setLoading(true);
     const dur=(ff-fi)*30;
@@ -922,8 +1002,9 @@ function App(){
     if(isSyncing(id)){setError("El bloqueo aún se está sincronizando. Intenta de nuevo en unos segundos.");fetchAll(token);return;}
     const previous=bloqueos.find(b=>b.id===id);
     if(!previous){setError("No se encontró el bloqueo. Actualiza la agenda e intenta nuevamente.");return;}
-    const horaInicio=FRANJAS[previous.franja]||"Hora no disponible";
-    const horaFin=FRANJAS[previous.franja+previous.duracion/30]||"18:00";
+    if(!comprobarGestionLocal(previous,"bloqueo"))return;
+    const horaInicio=horaFranja(previous.franja);
+    const horaFin=horaFranja(previous.franja+previous.duracion/30);
     const consultorio=previous.consultorio==="todos"?"Todos los consultorios":CONS[previous.consultorio]||previous.consultorio;
     const repeticion=previous.repeticion==="semanal"?"Semanal":"Sin repetición";
     const confirmar=window.confirm([
@@ -1100,20 +1181,27 @@ function App(){
   const openCell=(cons,fecha,fi)=>{
     if(clipboard){handlePaste(cons,fecha,fi);return;}
     const bloqueo=getBloqueoAt(cons,fecha,fi);
-    if(bloqueo){if(canManageBlocks)setBloqueoModal({mode:"view",bloqueo});return;}
     const r=getReserva(cons,fecha,fi);
     if(r){
-      const canEdit=canOperateReservations||currentUser.id===r.userId;
+      const canEdit=canEditReserva(r);
       setModal({mode:"view",reserva:r,canEdit,consultorio:cons,fecha,franja:fi});
       setForm({nota:r.nota,franjaInicio:String(r.franja),franjaFin:String(r.franja+r.duracion/30),profesionalId:""});
       setConflict(false);
     } else {
+      if(bloqueo){if(canManageBlock(bloqueo))setBloqueoModal({mode:"view",bloqueo});return;}
       if(isBlocked(cons,fecha,fi))return;
       if(isSocio&&!canOperateReservations)return;
+      const j=jornadasAgenda(fecha).find(j=>fi>=j.inicio&&fi<j.fin&&(fi-j.inicio)%j.paso===0);
+      if(!j||!validarHorarioLocal(fecha,fi,j.paso*30))return;
       setModal({mode:"nueva",consultorio:cons,fecha,franja:fi});
-      setForm({nota:"",franjaInicio:String(fi),franjaFin:String(Math.min(fi+2,19)),profesionalId:""});
+      setForm({nota:"",franjaInicio:String(fi),franjaFin:String(Math.min(fi+2,j.fin)),profesionalId:""});
       setConflict(false);
     }
+  };
+  const openReserva=r=>{
+    setModal({mode:"view",reserva:r,canEdit:canEditReserva(r),consultorio:r.consultorio,fecha:r.fecha,franja:r.franja});
+    setForm({nota:r.nota,franjaInicio:String(r.franja),franjaFin:String(r.franja+r.duracion/30),profesionalId:""});
+    setConflict(false);
   };
 
   const s={
@@ -1128,49 +1216,51 @@ function App(){
   const NavSemana=()=>(
     <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12,flexWrap:"wrap"}}>
       <button onClick={()=>{const d=new Date(weekBase);d.setDate(d.getDate()-7);setWeekBase(d);}}>← Anterior</button>
-      <span style={s.muted}>{fmt(weekDates[0])} – {fmt(weekDates[5])}</span>
+      <span style={s.muted}>{fmt(weekDates[0])} – {fmt(weekDates[6])}</span>
       <button onClick={()=>{const d=new Date(weekBase);d.setDate(d.getDate()+7);setWeekBase(d);}}>Siguiente →</button>
       <button onClick={()=>setWeekBase(new Date())} style={{fontSize:12,color:"var(--muted)"}}>Hoy</button>
     </div>
   );
 
   const BtnBloqueo=()=>canManageBlocks?(
-    <button onClick={()=>setBloqueoModal({mode:"nuevo",fecha:dateKey(weekDates[0])})} style={{fontSize:12,background:"var(--blocked)",color:"#8a6500",border:"1px solid var(--blocked-border)"}}>🔒 Crear bloqueo</button>
+    <button onClick={()=>{setBForm({nota:"",franjaInicio:"1",franjaFin:"3",repeticion:"ninguna",consultorio:"0"});setBloqueoModal({mode:"nuevo",fecha:dateKey(weekDates[0])});}} style={{fontSize:12,background:"var(--blocked)",color:"#8a6500",border:"1px solid var(--blocked-border)"}}>🔒 Crear bloqueo</button>
   ):null;
 
 
   const MobileConsolidada=()=>{
     const d=weekDates[mobileDia]||weekDates[0];
     const fecha=dateKey(d);
-    const isSat=mobileDia===5;
-    const goMobileDia=delta=>setMobileDia(v=>Math.min(5,Math.max(0,v+delta)));
+    const goMobileDia=delta=>setMobileDia(v=>Math.min(6,Math.max(0,v+delta)));
 
     const MobileCell=({ci,fi})=>{
-      if(isSat&&fi>=8)return <td className="agenda-cell unavailable" style={{borderBottom:"1px solid var(--border)",borderLeft:"1px solid var(--border)"}}></td>;
+      const layout=celdaHorario(ci,fecha,fi);
+      if(layout.oculta)return null;
+      if(layout.cerrada)return <td className="agenda-cell unavailable" aria-disabled="true" style={{borderBottom:"1px solid var(--border)",borderLeft:"1px solid var(--border)"}}></td>;
       const blocked=isBlocked(ci,fecha,fi);
       const bloqueo=getBloqueoAt(ci,fecha,fi);
       const isBS=bloqueo&&bloqueo.franja===fi;
-      const r=!blocked?getReserva(ci,fecha,fi):null;
+      const r=getReserva(ci,fecha,fi);
       const isRS=r&&r.franja===fi;
       const cancelled=r?.estado==="cancelada";
       const color=r?getUserColor(r.userId):null;
       const syncing=isSyncing(r?.id)||isSyncing(bloqueo?.id);
       const syncLabel=getSyncLabel(r?.id)||getSyncLabel(bloqueo?.id);
-      const canDragR=r&&!isSyncing(r.id)&&(canOperateReservations||currentUser.id===r.userId);
-      const canDragB=bloqueo&&isBS&&!isSyncing(bloqueo.id)&&canManageBlocks;
+      const canDragR=r&&!isSyncing(r.id)&&canEditReserva(r);
+      const canDragB=bloqueo&&isBS&&!r&&!isSyncing(bloqueo.id)&&canManageBlock(bloqueo);
       const isPaste=!!clipboard;
-      const cellState=blocked?"blocked":cancelled?"cancelled":r?"reserved":"available";
+      const cellState=r?(cancelled?"cancelled":"reserved"):blocked?"blocked":"available";
 
       return(
         <td
-          className={`agenda-cell ${cellState} ${syncing?"syncing":""}`}
+          rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión: administradores y Valentina":undefined}
+          className={`agenda-cell ${cellState} ${layout.especial?"special":""} ${syncing?"syncing":""}`}
           onClick={()=>openCell(ci,fecha,fi)}
           draggable={!!(canDragR||canDragB)}
           onDragStart={canDragR?e=>onDragStart(e,"reserva",r.id):canDragB?e=>onDragStart(e,"bloqueo",bloqueo.id):undefined}
           onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={e=>onDrop(e,ci,fecha,fi)}
           style={{padding:"5px 4px",height:50,borderBottom:"1px solid var(--border)",borderLeft:"1px solid var(--border)",
             cursor:blocked&&!canManageBlocks?"not-allowed":isPaste?"copy":canDragR||canDragB?"grab":"pointer",
-            background:blocked?"var(--blocked)":cancelled?"var(--cancelled)":r?color+"25":"#fff",
+            background:r?(cancelled?"var(--cancelled)":color+"25"):blocked?"var(--blocked)":"#fff",
             borderTop:isRS&&!cancelled?`3px solid ${color}`:isBS?"2px solid var(--blocked-border)":"none",
             opacity:syncing?0.7:cancelled?0.72:1,verticalAlign:"middle",userSelect:"none",overflow:"hidden"}}>
           {isRS&&<span className={`agenda-name ${cancelled?"cancelled":""}`}>{cancelled?"✗ ":""}{getUserName(r.userId)}</span>}
@@ -1187,7 +1277,7 @@ function App(){
           <div className="mobile-day-title">
             {DIAS_FULL[mobileDia]}<br/><span style={{fontSize:12,color:"var(--muted)",fontWeight:500}}>{fmt(d)}</span>
           </div>
-          <button onClick={()=>goMobileDia(1)} disabled={mobileDia===5} style={{fontSize:18,padding:"6px 12px"}}>→</button>
+          <button onClick={()=>goMobileDia(1)} disabled={mobileDia===6} style={{fontSize:18,padding:"6px 12px"}}>→</button>
         </div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:6,marginBottom:10}}>
           {weekDates.map((dia,idx)=>{
@@ -1203,7 +1293,7 @@ function App(){
         </div>
         <div style={{...s.card,padding:"0.75rem",marginBottom:10}}>
           <div style={{overflowX:"auto",WebkitOverflowScrolling:"touch"}}>
-            <table className="agenda-table" style={{width:"100%",minWidth:340,borderCollapse:"collapse",tableLayout:"fixed",fontSize:11}}>
+            <table className="agenda-table" style={{width:"100%",minWidth:260,borderCollapse:"collapse",tableLayout:"fixed",fontSize:11}}>
               <thead>
                 <tr>
                   <th style={{width:50,padding:"7px 2px",fontSize:10,color:"var(--muted)",background:"var(--cyan-light)",borderBottom:"2px solid var(--border)",borderRight:"1px solid var(--border)"}}>Hora</th>
@@ -1230,29 +1320,32 @@ function App(){
 
   // Celda genérica para vistas "todos" y "semana"
   const Celda=({cons,fecha,fi,isSat,compact=false})=>{
-    if(isSat&&fi>=8)return<td className="agenda-cell unavailable" style={{borderBottom:"1px solid var(--border)",borderLeft:"1px solid var(--border)"}}></td>;
+    const layout=celdaHorario(cons,fecha,fi);
+    if(layout.oculta)return null;
+    if(layout.cerrada)return<td className="agenda-cell unavailable" aria-disabled="true" style={{borderBottom:"1px solid var(--border)",borderLeft:"1px solid var(--border)"}}></td>;
     const blocked=isBlocked(cons,fecha,fi);
     const bloqueo=getBloqueoAt(cons,fecha,fi);
     const isBS=bloqueo&&bloqueo.franja===fi;
-    const r=!blocked?getReserva(cons,fecha,fi):null;
+    const r=getReserva(cons,fecha,fi);
     const isRS=r&&r.franja===fi;
     const cancelled=r?.estado==="cancelada";
     const color=r?getUserColor(r.userId):null;
     const syncing=isSyncing(r?.id)||isSyncing(bloqueo?.id);
     const syncLabel=getSyncLabel(r?.id)||getSyncLabel(bloqueo?.id);
-    const canDragR=r&&!isSyncing(r.id)&&(canOperateReservations||currentUser.id===r.userId);
-    const canDragB=bloqueo&&!isSyncing(bloqueo.id)&&canManageBlocks;
+    const canDragR=r&&!isSyncing(r.id)&&canEditReserva(r);
+    const canDragB=bloqueo&&!r&&!isSyncing(bloqueo.id)&&canManageBlock(bloqueo);
     const isPaste=!!clipboard;
-    const cellState=blocked?"blocked":cancelled?"cancelled":r?"reserved":"available";
+    const cellState=r?(cancelled?"cancelled":"reserved"):blocked?"blocked":"available";
 
     return(
-      <td className={`agenda-cell ${cellState} ${syncing?"syncing":""}`} onClick={()=>openCell(cons,fecha,fi)}
+      <td rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión: administradores y Valentina":undefined}
+        className={`agenda-cell ${cellState} ${layout.especial?"special":""} ${syncing?"syncing":""}`} onClick={()=>openCell(cons,fecha,fi)}
         draggable={!!(canDragR||canDragB)}
         onDragStart={canDragR?e=>onDragStart(e,"reserva",r.id):canDragB?e=>onDragStart(e,"bloqueo",bloqueo.id):undefined}
         onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={e=>onDrop(e,cons,fecha,fi)}
         style={{padding:compact?"2px 3px":"3px 4px",height:compact?22:30,borderBottom:"1px solid var(--border)",borderLeft:"1px solid var(--border)",
           cursor:blocked&&!canManageBlocks?"not-allowed":isPaste?"copy":canDragR||canDragB?"grab":"pointer",
-          background:blocked?"var(--blocked)":cancelled?"var(--cancelled)":r?color+"18":"transparent",
+          background:r?(cancelled?"var(--cancelled)":color+"18"):blocked?"var(--blocked)":"transparent",
           borderTop:isRS&&!cancelled?`3px solid ${color}`:isBS?"2px solid var(--blocked-border)":"none",
           opacity:syncing?0.7:cancelled?0.72:1,verticalAlign:"middle",userSelect:"none",overflow:"hidden"}}>
         {isRS&&<span className={`agenda-name ${cancelled?"cancelled":""}`} style={{fontSize:compact?8:10}}>{cancelled?"✗ ":""}{getUserName(r.userId)}</span>}
@@ -1331,6 +1424,7 @@ function App(){
   const misReservas=reservas
     .filter(r=>r.userId===currentUser?.id&&r.estado!=="cancelada"&&r.fecha>=currentWeekStart)
     .sort((a,b)=>a.fecha.localeCompare(b.fecha)||a.franja-b.franja);
+  const reservasAnteriores=reservas.filter(r=>r.fecha>=weekStart&&r.fecha<=weekEnd&&!horarioAgendaValido(r.fecha,Number(r.franja),Number(r.duracion)));
   const todasReservas=[...reservas].sort((a,b)=>a.fecha.localeCompare(b.fecha)||a.franja-b.franja);
   const profesionales=allUsers.filter(u=>u.rol==="profesional");
   const reservasFiltradas=todasReservas.filter(r=>{
@@ -1414,6 +1508,17 @@ function App(){
         </div>
       </div>}
 
+      {["consolidada","semana","todos"].includes(view)&&<>
+        <div className="special-label" style={{marginBottom:10}}>Sábado 14:00–18:00 y domingo · Gestión: administradores y Valentina</div>
+        {reservasAnteriores.length>0&&<details style={{marginBottom:12,borderBottom:"1px solid var(--border)",paddingBottom:10}}>
+          <summary style={{fontSize:12,cursor:"pointer",padding:"6px 0"}}>Horarios anteriores conservados ({reservasAnteriores.length})</summary>
+          {reservasAnteriores.map(r=><div key={r.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"8px 0",borderTop:"1px solid var(--border)"}}>
+            <div style={{fontSize:12,minWidth:0,overflowWrap:"anywhere"}}>{r.fecha} · {horaFranja(r.franja)}–{horaFranja(r.franja+r.duracion/30)} · {CONS[r.consultorio]} · {getUserName(r.userId)}{r.estado==="cancelada"?" · Cancelada":""}</div>
+            <button onClick={()=>openReserva(r)} style={{fontSize:11,flexShrink:0}}>Detalle</button>
+          </div>)}
+        </details>}
+      </>}
+
       {/* ── CONSOLIDADA ── */}
       {view==="consolidada"&&(
         <div>
@@ -1447,23 +1552,26 @@ function App(){
                     {weekDates.map((d,di)=>{
                       const fecha=dateKey(d);const isSat=di===5;
                       return CONS.map((c,ci)=>{
-                        if(isSat&&fi>=8)return<td key={`${di}-${ci}`} className="agenda-cell unavailable" style={{borderBottom:"1px solid var(--border)",borderLeft:ci===0?"2px solid var(--border)":"1px solid var(--border)"}}></td>;
+                        const layout=celdaHorario(ci,fecha,fi);
+                        if(layout.oculta)return null;
+                        if(layout.cerrada)return<td key={`${di}-${ci}`} className="agenda-cell unavailable" aria-disabled="true" style={{borderBottom:"1px solid var(--border)",borderLeft:ci===0?"2px solid var(--border)":"1px solid var(--border)"}}></td>;
                         const blocked=isBlocked(ci,fecha,fi);
                         const bloqueo=getBloqueoAt(ci,fecha,fi);
                         const isBS=bloqueo&&bloqueo.franja===fi;
-                        const r=!blocked?getReserva(ci,fecha,fi):null;
+                        const r=getReserva(ci,fecha,fi);
                         const isRS=r&&r.franja===fi;
                         const cancelled=r?.estado==="cancelada";
                         const color=r?getUserColor(r.userId):null;
                         const syncing=isSyncing(r?.id)||isSyncing(bloqueo?.id);
                         const syncLabel=getSyncLabel(r?.id)||getSyncLabel(bloqueo?.id);
-                        const canDragR=r&&!isSyncing(r.id)&&(canOperateReservations||currentUser.id===r.userId);
-                        const canDragB=bloqueo&&isBS&&!isSyncing(bloqueo.id)&&canManageBlocks;
+                        const canDragR=r&&!isSyncing(r.id)&&canEditReserva(r);
+                        const canDragB=bloqueo&&isBS&&!r&&!isSyncing(bloqueo.id)&&canManageBlock(bloqueo);
                         const isPaste=!!clipboard;
-                        const cellState=blocked?"blocked":cancelled?"cancelled":r?"reserved":"available";
+                        const cellState=r?(cancelled?"cancelled":"reserved"):blocked?"blocked":"available";
                         return(
                           <td key={`${di}-${ci}`}
-                            className={`agenda-cell ${cellState} ${syncing?"syncing":""}`}
+                            rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión: administradores y Valentina":undefined}
+                            className={`agenda-cell ${cellState} ${layout.especial?"special":""} ${syncing?"syncing":""}`}
                             onClick={()=>openCell(ci,fecha,fi)}
                             draggable={!!(canDragR||canDragB)}
                             onDragStart={canDragR?e=>onDragStart(e,"reserva",r.id):canDragB?e=>onDragStart(e,"bloqueo",bloqueo.id):undefined}
@@ -1472,7 +1580,7 @@ function App(){
                               borderBottom:"1px solid var(--border)",
                               borderLeft:ci===0?"2px solid var(--border)":"1px solid var(--border)",
                               cursor:blocked&&!canManageBlocks?"not-allowed":isPaste?"copy":canDragR||canDragB?"grab":"pointer",
-                              background:blocked?"var(--blocked)":cancelled?"var(--cancelled)":r?color+"25":"transparent",
+                              background:r?(cancelled?"var(--cancelled)":color+"25"):blocked?"var(--blocked)":"transparent",
                               borderTop:isRS&&!cancelled?`3px solid ${color}`:isBS?"2px solid var(--blocked-border)":"none",
                               opacity:syncing?0.7:cancelled?0.72:1,verticalAlign:"middle",userSelect:"none",overflow:"hidden"}}>
                             {isRS&&<span className={`agenda-name ${cancelled?"cancelled":""}`}>{cancelled?"✗ ":""}{getUserName(r.userId)}</span>}
@@ -1561,7 +1669,7 @@ function App(){
               <div key={r.id} className={`list-card ${cancelled?"cancelled":""} ${syncing?"syncing":""}`} style={{borderLeft:`4px solid ${cancelled?"#ccc":getUserColor(r.userId)}`}}>
                 <div className="list-main">
                   <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginBottom:2}}>
-                    <div className={`list-title ${cancelled?"cancelled":""}`}>{CONS[r.consultorio]} · {FRANJAS[r.franja]} – {FRANJAS[r.franja+r.duracion/30]||"18:00"}</div>
+                    <div className={`list-title ${cancelled?"cancelled":""}`}>{CONS[r.consultorio]} · {horaFranja(r.franja)} – {horaFranja(r.franja+r.duracion/30)}</div>
                     {cancelled&&<span className="status-chip chip-danger">Cancelada</span>}
                     {r.tipo==="preestablecida"&&<span className="status-chip chip-info">Fija</span>}
                     {syncing&&<span className="status-chip chip-muted">{syncLabel}</span>}
@@ -1569,8 +1677,10 @@ function App(){
                   <div className="list-meta">{r.fecha}{r.nota?` · ${r.nota}`:""}</div>
                 </div>
                 <div className="list-actions">
-                  {!cancelled&&<button onClick={()=>handleEstado(r.id,"cancelada")} disabled={syncing} style={{fontSize:11,color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>✗ Cancelar</button>}
-                  {cancelled&&<button onClick={()=>handleDelete(r.id)} disabled={syncing} style={{fontSize:11,color:"var(--muted)",background:"#f5f5f5",border:"1px solid #ddd"}}>🗑 Eliminar</button>}
+                  {!cancelled&&canEditReserva(r)&&<button onClick={()=>handleEstado(r.id,"cancelada")} disabled={syncing} style={{fontSize:11,color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>✗ Cancelar</button>}
+                  {tocaJornadaEspecial(r)&&<span className="special-label">Gestión: administradores y Valentina</span>}
+                  <button onClick={()=>openReserva(r)} style={{fontSize:11}}>Detalle</button>
+                  {canDeleteReserva(r)&&<button onClick={()=>handleDelete(r.id)} disabled={syncing} style={{fontSize:11,color:"var(--muted)",background:"#f5f5f5",border:"1px solid #ddd"}}>🗑 Eliminar</button>}
                 </div>
               </div>
             );
@@ -1699,7 +1809,7 @@ function App(){
               <div key={r.id} className={`list-card ${cancelled?"cancelled":""} ${syncing?"syncing":""}`} style={{borderLeft:`4px solid ${cancelled?"#ccc":color}`}}>
                 <div className="list-main">
                   <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginBottom:2}}>
-                    <div className={`list-title ${cancelled?"cancelled":""}`}>{CONS[r.consultorio]} · {FRANJAS[r.franja]} – {FRANJAS[r.franja+r.duracion/30]||"18:00"}</div>
+                    <div className={`list-title ${cancelled?"cancelled":""}`}>{CONS[r.consultorio]} · {horaFranja(r.franja)} – {horaFranja(r.franja+r.duracion/30)}</div>
                     {cancelled?<span className="status-chip chip-danger">Cancelada</span>:<span className="status-chip chip-success">Confirmada</span>}
                     {r.tipo==="preestablecida"&&<span className="status-chip chip-info">Fija</span>}
                     {syncing&&<span className="status-chip chip-muted">{syncLabel}</span>}
@@ -1707,9 +1817,9 @@ function App(){
                   <div className="list-meta">{r.fecha} · {u?userOptionLabel(u):r.userId}{r.nota?` · ${r.nota}`:""}</div>
                 </div>
                 <div className="list-actions">
-                  {canOperateReservations&&!cancelled&&<button onClick={()=>handleEstado(r.id,"cancelada")} disabled={syncing} style={{fontSize:11,color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>✗</button>}
-                  {isAdmin&&cancelled&&<button onClick={()=>handleEstado(r.id,"confirmada")} disabled={syncing} style={{fontSize:11,color:"var(--success)",background:"var(--success-bg)",border:"1px solid #9fe1cb"}}>✓</button>}
-                  {canDeleteCancelledReservations&&cancelled&&<button onClick={()=>handleDelete(r.id)} disabled={syncing} style={{fontSize:11,color:"var(--muted)",background:"#f5f5f5",border:"1px solid #ddd"}}>🗑</button>}
+                  {canOperateReservations&&canEditReserva(r)&&!cancelled&&<button onClick={()=>handleEstado(r.id,"cancelada")} disabled={syncing} style={{fontSize:11,color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>✗</button>}
+                  {isAdmin&&canManageSchedule(r)&&cancelled&&<button onClick={()=>handleEstado(r.id,"confirmada")} disabled={syncing} style={{fontSize:11,color:"var(--success)",background:"var(--success-bg)",border:"1px solid #9fe1cb"}}>✓</button>}
+                  {canDeleteReserva(r)&&<button onClick={()=>handleDelete(r.id)} disabled={syncing} style={{fontSize:11,color:"var(--muted)",background:"#f5f5f5",border:"1px solid #ddd"}}>🗑</button>}
                 </div>
               </div>
             );
@@ -1896,6 +2006,7 @@ function App(){
             {modal.mode==="nueva"&&(<>
               <div style={{fontWeight:600,fontSize:15,marginBottom:4,color:"var(--navy)"}}>Nueva reserva</div>
               <div style={{...s.muted,marginBottom:16}}>{CONS[modal.consultorio]} · {DIAS_FULL[weekDates.findIndex(d=>dateKey(d)===modal.fecha)]||modal.fecha}</div>
+              {tocaJornadaEspecial({fecha:modal.fecha,franja:Number(form.franjaInicio),duracion:(Number(form.franjaFin)-Number(form.franjaInicio))*30})&&<div className="special-label" style={{marginBottom:8}}>Jornada especial · Gestión: administradores y Valentina</div>}
               {canCreateForOthers&&(<><label style={s.label}>Profesional</label>
                 <select value={form.profesionalId} onChange={e=>setForm(f=>({...f,profesionalId:e.target.value}))} style={{marginBottom:12}}>
                   <option value="">— Seleccionar —</option>
@@ -1903,13 +2014,12 @@ function App(){
                 </select></>)}
               <div style={{display:"flex",gap:8,marginBottom:12}}>
                 <div style={{flex:1}}><label style={s.label}>Hora inicio</label>
-                  <select value={form.franjaInicio} onChange={e=>setForm(f=>({...f,franjaInicio:e.target.value}))}>
-                    {FRANJAS.map((h,i)=><option key={i} value={i}>{h}</option>)}
+                  <select value={form.franjaInicio} onChange={e=>cambiarInicioReserva(e.target.value)}>
+                    {iniciosAgenda(modal.fecha,canManageSpecial).map(i=><option key={i} value={i}>{horaFranja(i)}</option>)}
                   </select></div>
                 <div style={{flex:1}}><label style={s.label}>Hora fin</label>
                   <select value={form.franjaFin} onChange={e=>{setForm(f=>({...f,franjaFin:e.target.value}));setConflict(false);}}>
-                    {FRANJAS.map((h,i)=><option key={i} value={i}>{h}</option>)}
-                    <option value="20">18:00</option>
+                    {finalesAgenda(modal.fecha,Number(form.franjaInicio),canManageSpecial).map(i=><option key={i} value={i}>{horaFranja(i)}</option>)}
                   </select></div>
               </div>
               <label style={s.label}>Nota (opcional)</label>
@@ -1927,36 +2037,37 @@ function App(){
                   ?<span style={{fontSize:11,background:"var(--danger-bg)",color:"var(--danger)",padding:"2px 8px",borderRadius:6}}>Cancelada</span>
                   :<span style={{fontSize:11,background:"var(--success-bg)",color:"var(--success)",padding:"2px 8px",borderRadius:6}}>Confirmada</span>}
               </div>
-              <div style={{...s.muted,marginBottom:12}}>{CONS[modal.reserva.consultorio]} · {modal.reserva.fecha} · {FRANJAS[modal.reserva.franja]} – {FRANJAS[modal.reserva.franja+modal.reserva.duracion/30]||"18:00"}</div>
+              <div style={{...s.muted,marginBottom:12}}>{CONS[modal.reserva.consultorio]} · {modal.reserva.fecha} · {horaFranja(modal.reserva.franja)} – {horaFranja(modal.reserva.franja+modal.reserva.duracion/30)}</div>
+              {tocaJornadaEspecial(modal.reserva)&&<div className="special-label" style={{marginBottom:8}}>Jornada especial · Gestión: administradores y Valentina</div>}
+              {!horarioAgendaValido(modal.reserva.fecha,modal.reserva.franja,modal.reserva.duracion)&&<div style={{...s.muted,marginBottom:8}}>Horario anterior conservado. Un cambio de duración o destino debe ajustarse a las jornadas actuales.</div>}
               <div style={{fontSize:13,marginBottom:4}}><span style={{color:"var(--muted)"}}>Profesional: </span>{getUserDisplay(modal.reserva.userId)}</div>
               {modal.reserva.tipo==="preestablecida"&&<div style={{fontSize:12,background:"var(--cyan-light)",color:"var(--navy)",padding:"3px 8px",borderRadius:6,marginBottom:8,display:"inline-block"}}>Reserva fija</div>}
-              {modal.canEdit&&modal.reserva.estado!=="cancelada"?(<>
+              {canEditReserva(modal.reserva)&&modal.reserva.estado!=="cancelada"?(<>
                 <div style={{display:"flex",gap:8,marginTop:10,marginBottom:12}}>
                   <div style={{flex:1}}><label style={s.label}>Hora inicio</label>
-                    <select value={form.franjaInicio} onChange={e=>setForm(f=>({...f,franjaInicio:e.target.value}))}>
-                      {FRANJAS.map((h,i)=><option key={i} value={i}>{h}</option>)}
+                    <select value={form.franjaInicio} disabled>
+                      <option value={form.franjaInicio}>{horaFranja(Number(form.franjaInicio))}</option>
                     </select></div>
                   <div style={{flex:1}}><label style={s.label}>Hora fin</label>
                     <select value={form.franjaFin} onChange={e=>{setForm(f=>({...f,franjaFin:e.target.value}));setConflict(false);}}>
-                      {FRANJAS.map((h,i)=><option key={i} value={i}>{h}</option>)}
-                      <option value="20">18:00</option>
+                      {[...new Set([...finalesAgenda(modal.fecha,Number(form.franjaInicio),canManageSpecial),modal.reserva.franja+modal.reserva.duracion/30])].sort((a,b)=>a-b).map(i=><option key={i} value={i}>{horaFranja(i)}</option>)}
                     </select></div>
                 </div>
                 <label style={s.label}>Nota</label>
                 <input value={form.nota} onChange={e=>setForm(f=>({...f,nota:e.target.value}))} style={{marginBottom:12}}/>
                 {conflict&&<div style={{fontSize:12,color:"var(--danger)",marginBottom:8}}>Conflicto de horario.</div>}
                 <div style={s.modalActions}>
-                  {(canOperateReservations||currentUser.id===modal.reserva.userId)&&modal.reserva.estado!=="cancelada"&&<button onClick={()=>handleEstado(modal.reserva.id,"cancelada")} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11,color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>✗ Cancelar</button>}
-                  {(canOperateReservations||currentUser.id===modal.reserva.userId)&&<button onClick={()=>handleCopy("reserva",modal.reserva)} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11}}>📋 Copiar</button>}
+                  {canEditReserva(modal.reserva)&&modal.reserva.estado!=="cancelada"&&<button onClick={()=>handleEstado(modal.reserva.id,"cancelada")} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11,color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>✗ Cancelar</button>}
+                  {canEditReserva(modal.reserva)&&<button onClick={()=>handleCopy("reserva",modal.reserva)} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11}}>📋 Copiar</button>}
                   <button onClick={()=>setModal(null)} style={{color:"var(--muted)"}}>Cerrar</button>
                   <button onClick={handleUpdate} disabled={loading} style={{background:"var(--navy)",color:"#fff",border:"none"}}>Guardar</button>
                 </div>
               </>):(<>
                 <div style={{fontSize:13,marginBottom:12}}><span style={{color:"var(--muted)"}}>Nota: </span>{modal.reserva.nota||"—"}</div>
                 <div style={s.modalActions}>
-                  {isAdmin&&modal.reserva.estado==="cancelada"&&<button onClick={()=>handleEstado(modal.reserva.id,"confirmada")} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11,color:"var(--success)",background:"var(--success-bg)",border:"1px solid #9fe1cb"}}>✓ Reconfirmar</button>}
-                  {canDeleteCancelledReservations&&modal.reserva.estado==="cancelada"&&<button onClick={()=>handleDelete(modal.reserva.id)} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11,color:"var(--muted)",background:"#f5f5f5",border:"1px solid #ddd"}}>🗑 Eliminar</button>}
-                  {(canOperateReservations||currentUser.id===modal.reserva.userId)&&<button onClick={()=>handleCopy("reserva",modal.reserva)} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11}}>📋 Copiar</button>}
+                  {isAdmin&&canManageSchedule(modal.reserva)&&modal.reserva.estado==="cancelada"&&<button onClick={()=>handleEstado(modal.reserva.id,"confirmada")} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11,color:"var(--success)",background:"var(--success-bg)",border:"1px solid #9fe1cb"}}>✓ Reconfirmar</button>}
+                  {canDeleteReserva(modal.reserva)&&<button onClick={()=>handleDelete(modal.reserva.id)} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11,color:"var(--muted)",background:"#f5f5f5",border:"1px solid #ddd"}}>🗑 Eliminar</button>}
+                  {canEditReserva(modal.reserva)&&<button onClick={()=>handleCopy("reserva",modal.reserva)} disabled={isSyncing(modal.reserva.id)} style={{fontSize:11}}>📋 Copiar</button>}
                   <button onClick={()=>setModal(null)}>Cerrar</button>
                 </div>
               </>)}
@@ -1977,16 +2088,19 @@ function App(){
                 <option value="todos">Todos los consultorios</option>
               </select>
               <label style={s.label}>Fecha</label>
-              <input type="date" value={bloqueoModal.fecha} onChange={e=>setBloqueoModal(m=>({...m,fecha:e.target.value}))} style={{marginBottom:12}}/>
+              <input type="date" value={bloqueoModal.fecha} onChange={e=>{
+                const fecha=e.target.value,inicio=iniciosAgenda(fecha,canManageSpecial)[0];
+                setBloqueoModal(m=>({...m,fecha}));
+                setBForm(f=>({...f,franjaInicio:String(inicio??""),franjaFin:String(finalesAgenda(fecha,inicio,canManageSpecial)[0]??"")}));
+              }} style={{marginBottom:12}}/>
               <div style={{display:"flex",gap:8,marginBottom:12}}>
                 <div style={{flex:1}}><label style={s.label}>Hora inicio</label>
-                  <select value={bForm.franjaInicio} onChange={e=>setBForm(f=>({...f,franjaInicio:e.target.value}))}>
-                    {FRANJAS.map((h,i)=><option key={i} value={i}>{h}</option>)}
+                  <select value={bForm.franjaInicio} onChange={e=>{const inicio=e.target.value;setBForm(f=>({...f,franjaInicio:inicio,franjaFin:String(finalesAgenda(bloqueoModal.fecha,Number(inicio),canManageSpecial)[0]??"")}));}}>
+                    {iniciosAgenda(bloqueoModal.fecha,canManageSpecial).map(i=><option key={i} value={i}>{horaFranja(i)}</option>)}
                   </select></div>
                 <div style={{flex:1}}><label style={s.label}>Hora fin</label>
                   <select value={bForm.franjaFin} onChange={e=>setBForm(f=>({...f,franjaFin:e.target.value}))}>
-                    {FRANJAS.map((h,i)=><option key={i} value={i}>{h}</option>)}
-                    <option value="20">18:00</option>
+                    {finalesAgenda(bloqueoModal.fecha,Number(bForm.franjaInicio),canManageSpecial).map(i=><option key={i} value={i}>{horaFranja(i)}</option>)}
                   </select></div>
               </div>
               <label style={s.label}>Repetición</label>
@@ -1998,20 +2112,20 @@ function App(){
               <input value={bForm.nota} onChange={e=>setBForm(f=>({...f,nota:e.target.value}))} placeholder="Ej: Reunión, mantenimiento..." style={{marginBottom:16}}/>
               <div style={s.modalActions}>
                 <button onClick={()=>setBloqueoModal(null)} style={{color:"var(--muted)"}}>Cancelar</button>
-                <button onClick={handleCrearBloqueo} disabled={loading} style={{background:"#8a6500",color:"#fff",border:"none"}}>Bloquear</button>
+                <button onClick={handleCrearBloqueo} disabled={loading||!bForm.franjaInicio||!bForm.franjaFin} style={{background:"#8a6500",color:"#fff",border:"none"}}>Bloquear</button>
               </div>
             </>)}
             {bloqueoModal.mode==="view"&&(<>
               <div style={{fontWeight:600,fontSize:15,marginBottom:4,color:"var(--navy)"}}>🔒 Bloqueo activo</div>
               <div style={{...s.muted,marginBottom:12}}>
-                {bloqueoModal.bloqueo.consultorio==="todos"?"Todos los consultorios":CONS[bloqueoModal.bloqueo.consultorio]} · {bloqueoModal.bloqueo.fecha} · {FRANJAS[bloqueoModal.bloqueo.franja]}
+                {bloqueoModal.bloqueo.consultorio==="todos"?"Todos los consultorios":CONS[bloqueoModal.bloqueo.consultorio]} · {bloqueoModal.bloqueo.fecha} · {horaFranja(bloqueoModal.bloqueo.franja)}
               </div>
               <div style={{fontSize:13,marginBottom:4}}><span style={{color:"var(--muted)"}}>Duración: </span>{bloqueoModal.bloqueo.duracion} min</div>
               <div style={{fontSize:13,marginBottom:4}}><span style={{color:"var(--muted)"}}>Repetición: </span>{bloqueoModal.bloqueo.repeticion==="semanal"?"Semanal":"Sin repetición"}</div>
               <div style={{fontSize:13,marginBottom:16}}><span style={{color:"var(--muted)"}}>Nota: </span>{bloqueoModal.bloqueo.nota||"—"}</div>
               <div style={s.modalActions}>
-                <button onClick={()=>handleCopy("bloqueo",bloqueoModal.bloqueo)} disabled={isSyncing(bloqueoModal.bloqueo.id)} style={{fontSize:11}}>📋 Copiar</button>
-                <button onClick={()=>handleEliminarBloqueo(bloqueoModal.bloqueo.id)} disabled={isSyncing(bloqueoModal.bloqueo.id)} style={{color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>Eliminar</button>
+                {canManageBlock(bloqueoModal.bloqueo)&&<button onClick={()=>handleCopy("bloqueo",bloqueoModal.bloqueo)} disabled={isSyncing(bloqueoModal.bloqueo.id)} style={{fontSize:11}}>📋 Copiar</button>}
+                {canManageBlock(bloqueoModal.bloqueo)&&<button onClick={()=>handleEliminarBloqueo(bloqueoModal.bloqueo.id)} disabled={isSyncing(bloqueoModal.bloqueo.id)} style={{color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>Eliminar</button>}
                 <button onClick={()=>setBloqueoModal(null)} style={{color:"var(--muted)"}}>Cerrar</button>
               </div>
             </>)}
