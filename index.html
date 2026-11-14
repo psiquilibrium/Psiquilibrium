@@ -168,6 +168,7 @@ const DIAS=["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"];
 const DIAS_FULL=["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
 const USER_COLORS=["#1B3A6B","#2a7ab5","#0f6e56","#9B3FA0","#b07800","#c05000","#1a6b5a","#8B2252","#3a6b1B","#005a8b","#6b3a1B","#1B5a6b","#5a1B6b","#6b5a1B","#2a5298","#4a7820"];
 const FRANJAS=Array.from({length:20},(_,i)=>{const h=Math.floor(8+i/2),m=i%2===0?"00":"30";return `${String(h).padStart(2,"0")}:${m}`;});
+const FRANJAS_VISTA=[-2,-1,...FRANJAS.map((_,fi)=>fi)];
 const SESSION_KEY="psiq_v7";
 const TODAS_FILTROS_KEY="psiq_todas_filtros_v1";
 const DEFAULT_TODAS_FILTROS={profesional:"todos",consultorio:"todos",estado:"todos",texto:"",alcance:"semana",desde:"",hasta:""};
@@ -203,6 +204,11 @@ function getWeekDates(base){
 function jornadasAgenda(fecha){
   const [y,m,d]=String(fecha||"").split("-").map(Number);
   const dia=new Date(y,m-1,d).getDay();
+  if(dia===6)return [
+    {inicio:-2,fin:0,paso:2,especial:true},
+    {inicio:0,fin:8,paso:2,especial:false},
+    {inicio:8,fin:20,paso:2,especial:true}
+  ];
   return dia>=1&&dia<=5
     ?[{inicio:1,fin:9,paso:1,especial:false},{inicio:12,fin:20,paso:2,especial:false}]
     :[{inicio:0,fin:8,paso:2,especial:dia===0},{inicio:12,fin:20,paso:2,especial:true}];
@@ -210,7 +216,7 @@ function jornadasAgenda(fecha){
 function tocaJornadaEspecial(item){
   const [y,m,d]=String(item?.fecha||"").split("-").map(Number);
   const dia=new Date(y,m-1,d).getDay();
-  return dia===0||(dia===6&&Number(item.franja)+Number(item.duracion)/30>12);
+  return dia===0||(dia===6&&(Number(item.franja)<0||Number(item.franja)+Number(item.duracion)/30>8));
 }
 function horarioAgendaValido(fecha,fi,dur){
   const j=jornadasAgenda(fecha).find(j=>fi>=j.inicio&&fi+dur/30<=j.fin);
@@ -1301,9 +1307,9 @@ function App(){
                 </tr>
               </thead>
               <tbody>
-                {FRANJAS.map((hora,fi)=>(
+                {FRANJAS_VISTA.map(fi=>(
                   <tr key={fi}>
-                    <td style={{padding:"4px 3px",fontSize:10,color:"var(--muted)",borderBottom:"1px solid var(--border)",borderRight:"1px solid var(--border)",background:"var(--cyan-light)",fontWeight:fi%2===0?700:400,whiteSpace:"nowrap"}}>{hora}</td>
+                    <td style={{padding:"4px 3px",fontSize:10,color:"var(--muted)",borderBottom:"1px solid var(--border)",borderRight:"1px solid var(--border)",background:"var(--cyan-light)",fontWeight:fi%2===0?700:400,whiteSpace:"nowrap"}}>{horaFranja(fi)}</td>
                     {CONS.map((_,ci)=><MobileCell key={ci} ci={ci} fi={fi}/>)}
                   </tr>
                 ))}
@@ -1369,11 +1375,11 @@ function App(){
         {CONS.map((consNombre,ci)=>(
           <table key={ci} style={{width:"100%",borderCollapse:"collapse",tableLayout:"fixed",fontSize:11,marginBottom:2}}>
             <tbody>
-              {FRANJAS.map((hora,fi)=>(
+              {FRANJAS_VISTA.map(fi=>(
                 <tr key={fi}>
                   <td style={{width:80,padding:"1px 4px",fontSize:9,color:"var(--muted)",borderBottom:"1px solid var(--border)",background:"var(--cyan-light)",verticalAlign:"middle"}}>
-                    {fi===0?<strong style={{fontSize:10,color:"var(--navy)",display:"block"}}>{consNombre}</strong>:null}
-                    <span>{hora}</span>
+                    {fi===-2?<strong style={{fontSize:10,color:"var(--navy)",display:"block"}}>{consNombre}</strong>:null}
+                    <span>{horaFranja(fi)}</span>
                   </td>
                   {weekDates.map((d,di)=><Celda key={di} cons={ci} fecha={dateKey(d)} fi={fi} isSat={di===5} compact={true}/>)}
                 </tr>
@@ -1509,7 +1515,7 @@ function App(){
       </div>}
 
       {["consolidada","semana","todos"].includes(view)&&<>
-        <div className="special-label" style={{marginBottom:10}}>Sábado 14:00–18:00 y domingo · Gestión: administradores y Valentina</div>
+        <div className="special-label" style={{marginBottom:10}}>Sábado 07:00–08:00 y 12:00–18:00; domingo · Gestión: administradores y Valentina</div>
         {reservasAnteriores.length>0&&<details style={{marginBottom:12,borderBottom:"1px solid var(--border)",paddingBottom:10}}>
           <summary style={{fontSize:12,cursor:"pointer",padding:"6px 0"}}>Horarios anteriores conservados ({reservasAnteriores.length})</summary>
           {reservasAnteriores.map(r=><div key={r.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"8px 0",borderTop:"1px solid var(--border)"}}>
@@ -1546,9 +1552,9 @@ function App(){
                 </tr>
               </thead>
               <tbody>
-                {FRANJAS.map((hora,fi)=>(
+                {FRANJAS_VISTA.map(fi=>(
                   <tr key={fi}>
-                    <td style={{padding:"3px 5px",fontSize:10,color:"var(--muted)",borderBottom:"1px solid var(--border)",borderRight:"1px solid var(--border)",background:"var(--cyan-light)",fontWeight:fi%2===0?700:400,whiteSpace:"nowrap"}}>{hora}</td>
+                    <td style={{padding:"3px 5px",fontSize:10,color:"var(--muted)",borderBottom:"1px solid var(--border)",borderRight:"1px solid var(--border)",background:"var(--cyan-light)",fontWeight:fi%2===0?700:400,whiteSpace:"nowrap"}}>{horaFranja(fi)}</td>
                     {weekDates.map((d,di)=>{
                       const fecha=dateKey(d);const isSat=di===5;
                       return CONS.map((c,ci)=>{
@@ -1636,9 +1642,9 @@ function App(){
                 </tr>
               </thead>
               <tbody>
-                {FRANJAS.map((hora,fi)=>(
+                {FRANJAS_VISTA.map(fi=>(
                   <tr key={fi}>
-                    <td style={{padding:"2px 4px",color:"var(--muted)",fontSize:10,borderBottom:"1px solid var(--border)",fontWeight:fi%2===0?600:400,whiteSpace:"nowrap"}}>{hora}</td>
+                    <td style={{padding:"2px 4px",color:"var(--muted)",fontSize:10,borderBottom:"1px solid var(--border)",fontWeight:fi%2===0?600:400,whiteSpace:"nowrap"}}>{horaFranja(fi)}</td>
                     {weekDates.map((d,di)=><Celda key={di} cons={selCons} fecha={dateKey(d)} fi={fi} isSat={di===5}/>)}
                   </tr>
                 ))}

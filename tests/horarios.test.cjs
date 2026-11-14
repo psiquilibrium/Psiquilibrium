@@ -89,7 +89,7 @@ test("aperturas, cierres, descansos e intervalos; paridad frontend/backend", () 
   const bad = [["2026-11-02", 0, 30], ["2026-11-02", 8, 60], ["2026-11-02", 9, 30], ["2026-11-02", 12, 30], ["2026-11-02", 13, 60], ["2026-11-02", 18, 90], ["2026-11-07", 1, 60], ["2026-11-07", 6, 120], ["2026-11-08", 8, 60], ["2026-11-08", 0, 30]];
   good.forEach(([d, f, t]) => assert.equal(ctx.validarHorarioAgenda(d, f, t, 0, false).ok, true));
   bad.forEach(([d, f, t]) => assert.equal(ctx.validarHorarioAgenda(d, f, t, 0, false).ok, false));
-  for (let day = 2; day <= 8; day++) for (let fi = 0; fi <= 20; fi++) for (const dur of [30, 60, 90, 120, 240]) {
+  for (let day = 2; day <= 8; day++) for (let fi = -2; fi <= 20; fi++) for (const dur of [30, 60, 90, 120, 240]) {
     const date = `2026-11-0${day}`;
     assert.equal(ui.horarioAgendaValido(date, fi, dur), ctx.validarHorarioAgenda(date, fi, dur, 0, false).ok);
   }
@@ -214,4 +214,72 @@ test("registros antiguos conservados, orden invertido leído y movido sin migrar
   assert.equal(oldBlock[3], 6);
 });
 
-console.log(`${cases} grupos de pruebas correctos; 735 comparaciones de horario frontend/backend.`);
+test("sabado 07:00, 12:00 y 13:00: limites y permisos autenticos en todas las acciones", () => {
+  for (const fi of [-2, 8, 10]) {
+    const fecha = "2026-11-14";
+    const f = fixture();
+    assert.equal(f.ctx.validarHorarioAgenda(fecha, fi, 60, 0, false).ok, true);
+    assert.equal(f.ctx.validarHorarioAgenda(fecha, fi, 30, 0, false).ok, false);
+    assert.equal(f.ctx.validarHorarioAgenda("2026-11-13", fi, 60, 0, false).ok, false);
+    assert.equal(f.ctx.esFranjaValida(fi), true);
+    assert.equal(f.ctx.franjaToHora(fi), ui.horaFranja(fi));
+    const original = f.reserva("especial", fecha, fi);
+    f.reserva("cancelada", fecha, fi, 60, "cancelada", "p2");
+    f.reserva("ordinaria", "2026-11-13", 2);
+    f.bloqueo("B", fecha, fi);
+    for (const id of ["p1", "p2", "otro", "socio"]) {
+      const token = f.tokens[id];
+      const no = [
+        () => f.ctx.crearReserva({ consultorio: 1, fecha, franja: fi, duracion: 60, targetUserId: "p1", operationId: operationId() }, token),
+        () => f.ctx.editarReserva({ id: "especial", duracion: 60, nota: "prueba" }, token),
+        () => f.ctx.cambiarEstado({ id: "especial", estado: "cancelada" }, token),
+        () => f.ctx.eliminarReserva({ id: "cancelada" }, token),
+        () => f.ctx.moverReserva({ id: "especial", consultorio: 1, fecha: "2026-11-16", franja: 2 }, token),
+        () => f.ctx.copiarReserva({ id: "especial", consultorio: 1, fecha: "2026-11-16", franja: 2, operationId: operationId() }, token),
+        () => f.ctx.moverReserva({ id: "ordinaria", consultorio: 1, fecha, franja: fi }, token),
+        () => f.ctx.copiarReserva({ id: "ordinaria", consultorio: 1, fecha, franja: fi, operationId: operationId() }, token),
+        () => f.ctx.crearBloqueo({ consultorio: 1, fecha, franja: fi, duracion: 60, operationId: operationId() }, token),
+        () => f.ctx.crearBloqueo({ consultorio: 1, fecha: "2026-11-16", franja: 2, duracion: 60, sourceId: "B", operationKind: "copiar", operationId: operationId() }, token),
+        () => f.ctx.moverBloqueo({ id: "B", consultorio: 1, fecha: "2026-11-16", franja: 2 }, token),
+        () => f.ctx.eliminarBloqueo({ id: "B" }, token)
+      ];
+      no.forEach(run => assert.equal(run().ok, false));
+    }
+    assert.equal(f.writes(), 0);
+    assert.equal(f.ctx.reservaFromRow(original).franja, fi);
+    assert.equal(f.ctx.getAgenda({ desde: "2026-11-09", hasta: "2026-11-15" }).reservas.some(r => r.id === "especial"), true);
+    for (const id of ["admin", "valentina"]) {
+      const x = fixture(), token = x.tokens[id];
+      const body = { consultorio: 0, fecha, franja: fi, duracion: 60, targetUserId: "p1", operationId: operationId() };
+      const created = x.ctx.crearReserva(body, token);
+      assert.equal(created.ok, true);
+      assert.equal(x.ctx.crearReserva(body, token).id, created.id);
+      assert.equal(x.sheets.Reservas.values.length, 2);
+      assert.equal(x.sheets.Auditoria.values.length, 2);
+      const cp = { id: created.id, consultorio: 1, fecha, franja: fi, operationId: operationId() };
+      const copied = x.ctx.copiarReserva(cp, token);
+      assert.equal(copied.ok, true);
+      assert.equal(x.ctx.copiarReserva(cp, token).id, copied.id);
+      assert.equal(x.ctx.editarReserva({ id: created.id, duracion: 60, nota: "prueba" }, token).ok, true);
+      assert.equal(x.ctx.moverReserva({ id: created.id, consultorio: 2, fecha: "2026-11-16", franja: 2 }, token).ok, true);
+      assert.equal(x.ctx.moverReserva({ id: created.id, consultorio: 2, fecha, franja: fi }, token).ok, true);
+      assert.equal(x.ctx.cambiarEstado({ id: created.id, estado: "cancelada" }, token).ok, true);
+      assert.equal(x.ctx.eliminarReserva({ id: created.id }, token).ok, true);
+      const events = x.sheets.Auditoria.values.length;
+      assert.equal(x.ctx.eliminarReserva({ id: created.id }, token).ok, true);
+      assert.equal(x.sheets.Auditoria.values.length, events);
+      const bb = { consultorio: 3, fecha, franja: fi, duracion: 60, operationId: operationId() };
+      const block = x.ctx.crearBloqueo(bb, token);
+      assert.equal(block.ok, true);
+      assert.equal(x.ctx.crearBloqueo(bb, token).id, block.id);
+      assert.equal(x.ctx.crearBloqueo({ ...bb, consultorio: 0, sourceId: block.id, operationKind: "copiar", operationId: operationId() }, token).ok, true);
+      assert.equal(x.ctx.moverBloqueo({ id: block.id, consultorio: 1, fecha: "2026-11-16", franja: 4 }, token).ok, true);
+      assert.equal(x.ctx.moverBloqueo({ id: block.id, consultorio: 1, fecha, franja: fi }, token).ok, true);
+      assert.equal(x.ctx.eliminarBloqueo({ id: block.id }, token).ok, true);
+    }
+    const blocked = fixture(); blocked.bloqueo("existente", fecha, fi);
+    assert.equal(blocked.ctx.crearReserva({ consultorio: 0, fecha, franja: fi, duracion: 60, targetUserId: "p1", operationId: operationId() }, blocked.tokens.valentina).ok, false);
+  }
+});
+
+console.log(`${cases} grupos de pruebas correctos; 805 comparaciones de horario frontend/backend.`);

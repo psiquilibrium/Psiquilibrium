@@ -18,8 +18,7 @@ const INTEGRITY_DETAIL_LIMIT = 300;
 const INTEGRITY_RECENT_AUDIT_DAYS = 30;
 const PERFORMANCE_METRICS_ENABLED = true; // Temporal: desactivar tras cerrar el diagnóstico.
 
-// Franjas: 0=8:00, 1=8:30, 2=9:00 ... 19=17:30, 20=18:00 (no incluida)
-// Sábado hasta las 12:00 = franja 8
+// Se conserva el origen historico: -2=07:00, -1=07:30, 0=08:00, 20=18:00 (cierre).
 
 function doGet(e) { return handle(e); }
 function doPost(e) { return handle(e); }
@@ -219,6 +218,11 @@ function jornadasAgenda(fecha) {
   const fechaStr = fechaToString(fecha);
   if (!esFechaValida(fechaStr)) return [];
   const dia = parseFechaLocal(fechaStr).getDay();
+  if (dia === 6) return [
+    { inicio: -2, fin: 0, paso: 2, especial: true },
+    { inicio: 0, fin: 8, paso: 2, especial: false },
+    { inicio: 8, fin: 20, paso: 2, especial: true }
+  ];
   return dia >= 1 && dia <= 5
     ? [{ inicio: 1, fin: 9, paso: 1, especial: false }, { inicio: 12, fin: 20, paso: 2, especial: false }]
     : [{ inicio: 0, fin: 8, paso: 2, especial: dia === 0 }, { inicio: 12, fin: 20, paso: 2, especial: true }];
@@ -227,7 +231,7 @@ function jornadasAgenda(fecha) {
 function tocaJornadaEspecial(fecha, franja, duracion) {
   const dia = parseFechaLocal(fechaToString(fecha)).getDay();
   const inicio = Number(franja), fin = inicio + Number(duracion) / 30;
-  return dia === 0 || (dia === 6 && fin > 12);
+  return dia === 0 || (dia === 6 && (inicio < 0 || fin > 8));
 }
 
 function permisoJornadaAgenda(actor, fecha, franja, duracion) {
@@ -2099,7 +2103,7 @@ function esFechaValida(fechaStr) {
 }
 
 function esFranjaValida(franja) {
-  return Number.isInteger(Number(franja)) && Number(franja) >= 0 && Number(franja) < 20;
+  return Number.isInteger(Number(franja)) && Number(franja) >= -2 && Number(franja) < 20;
 }
 
 function esDuracionValida(duracion, franja) {
