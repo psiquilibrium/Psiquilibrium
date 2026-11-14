@@ -10,6 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest"/>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png"/>
 <title>Psiquilibrium</title>
+<script>window.__psiqBootStarted=performance.now();</script>
 <script src="vendor/react.production.min.js"></script>
 <script src="vendor/react-dom.production.min.js"></script>
 <script src="vendor/babel.min.js"></script>
@@ -83,6 +84,9 @@ button:disabled{opacity:0.5;cursor:default;}
 .notice{font-size:13px;margin-bottom:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);display:flex;justify-content:space-between;gap:10px;align-items:center;line-height:1.35;}
 .notice-danger{background:var(--danger-bg);border-color:#f5c6c0;color:var(--danger);}
 .notice-info{background:var(--cyan-light);border-color:var(--cyan);color:var(--navy);}
+.agenda-refresh-notice{flex-wrap:wrap;}
+.agenda-refresh-notice>span{flex:1 1 320px;min-width:0;}
+.agenda-refresh-notice>button{margin-left:auto;}
 .floating-notice{position:fixed;z-index:999;padding:10px 14px;border-radius:10px;font-size:13px;border:1px solid var(--border);box-shadow:0 8px 24px rgba(27,58,107,0.14);display:flex;gap:10px;align-items:center;}
 .toast-notice{top:16px;right:16px;}
 .clipboard-notice{top:16px;left:50%;transform:translateX(-50%);}
@@ -175,6 +179,7 @@ const DEFAULT_TODAS_FILTROS={profesional:"todos",consultorio:"todos",estado:"tod
 const LOGIN_TIMEOUT_MS=15000;
 const READ_TIMEOUT_MS=20000;
 const POLL_TIMEOUT_MS=10000;
+const WRITE_TIMEOUT_MS=30000;
 const PERFORMANCE_METRICS_ENABLED=true; // Temporal: desactivar tras cerrar el diagnóstico.
 
 window.__psiqMetrics=window.__psiqMetrics||[];
@@ -241,25 +246,52 @@ function createOperationId(){
   if(window.crypto?.randomUUID)return `op_${window.crypto.randomUUID()}`;
   return `op_${Date.now()}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
 }
-async function api(params,{timeoutMs=0,signal=null}={}){
+function readStoredSession(){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null");
+    return saved?.user?.id&&saved?.user?.rol&&typeof saved.tok==="string"
+      ?{...saved,users:Array.isArray(saved.users)?saved.users:[]}:null;
+  }catch{return null;}
+}
+function writeStoredSession(session){
+  try{sessionStorage.setItem(SESSION_KEY,JSON.stringify(session));return true;}
+  catch{return false;}
+}
+async function api(params,{timeoutMs=WRITE_TIMEOUT_MS,signal=null}={}){
   const action=String(params.action||"solicitud");
   const startedAt=performance.now();
+  const sentAt=Date.now();
   const u=new URL(SCRIPT_URL);
   Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));
+  if(signal?.aborted)throw apiError("aborted","La solicitud fue reemplazada por una más reciente");
   const controller=(timeoutMs||signal)&&window.AbortController?new AbortController():null;
   let timedOut=false;
-  const abortFromSignal=()=>controller?.abort();
+  let rejectRequest;
+  const interrupted=new Promise((_,reject)=>{rejectRequest=reject;});
+  const abortRequest=timeout=>{
+    timedOut=timeout;
+    controller?.abort();
+    rejectRequest(apiError(timeout?"timeout":"aborted",timeout?"El servidor tardó demasiado en responder":"La solicitud fue reemplazada por una más reciente"));
+  };
+  const abortFromSignal=()=>abortRequest(false);
+  const checkDeadline=()=>{
+    if(!document.hidden&&timeoutMs&&Date.now()-sentAt>=timeoutMs)abortRequest(true);
+  };
   if(signal){
-    if(signal.aborted)abortFromSignal();
-    else signal.addEventListener("abort",abortFromSignal,{once:true});
+    signal.addEventListener("abort",abortFromSignal,{once:true});
   }
-  const timeoutId=controller&&timeoutMs?setTimeout(()=>{timedOut=true;controller.abort();},timeoutMs):null;
+  const timeoutId=timeoutMs?setTimeout(()=>abortRequest(true),timeoutMs):null;
+  document.addEventListener("visibilitychange",checkDeadline);
+  window.addEventListener("pageshow",checkDeadline);
   try{
-    const res=await fetch(u.toString(),{redirect:"follow",signal:controller?.signal});
-    if(!res.ok)throw apiError("server",`Respuesta del servidor ${res.status}`);
-    let data;
-    try{data=await res.json();}
-    catch{throw apiError("server","El servidor devolvió una respuesta inválida");}
+    if(navigator.onLine===false)throw apiError("offline","No hay conexión a internet");
+    const request=(async()=>{
+      const res=await fetch(u.toString(),{redirect:"follow",signal:controller?.signal});
+      if(!res.ok)throw apiError("server",`Respuesta del servidor ${res.status}`);
+      try{return await res.json();}
+      catch{throw apiError("server","El servidor devolvió una respuesta inválida");}
+    })();
+    const data=await Promise.race([request,interrupted]);
     recordMetric(`api:${action}`,startedAt,data.ok===false?"error":"ok",data.performanceMs);
     return data;
   }catch(err){
@@ -274,6 +306,8 @@ async function api(params,{timeoutMs=0,signal=null}={}){
   }finally{
     if(timeoutId)clearTimeout(timeoutId);
     if(signal)signal.removeEventListener("abort",abortFromSignal);
+    document.removeEventListener("visibilitychange",checkDeadline);
+    window.removeEventListener("pageshow",checkDeadline);
   }
 }
 
@@ -312,6 +346,8 @@ function App(){
   const [reporteLoading,setReporteLoading]=useState(false);
   const [reporteError,setReporteError]=useState(null);
   const [initialLoad,setInitialLoad]=useState({status:"idle",message:""});
+  const [agendaRefresh,setAgendaRefresh]=useState({loading:false,error:"",updatedAt:null});
+  const [isOffline,setIsOffline]=useState(()=>navigator.onLine===false);
   const [form,setForm]=useState({nota:"",franjaInicio:"0",franjaFin:"2",profesionalId:""});
   const [bForm,setBForm]=useState({nota:"",franjaInicio:"0",franjaFin:"2",repeticion:"ninguna",consultorio:"0"});
   const [todasFiltros,setTodasFiltros]=useState(()=>{
@@ -329,6 +365,9 @@ function App(){
   const [mobileDia,setMobileDia]=useState(()=>(new Date().getDay()+6)%7);
   const pollRef=useRef(null);
   const pollRefreshInFlightRef=useRef(false);
+  const pollAbortRef=useRef(null);
+  const manualRefreshInFlightRef=useRef(false);
+  const sessionEpochRef=useRef(0);
   const loginInFlightRef=useRef(false);
   const initialRenderStartedRef=useRef(0);
   const initialRenderMeasuredRef=useRef(false);
@@ -421,8 +460,16 @@ function App(){
   },[reservas,bloqueos,weekStart,weekEnd]);
 
   useEffect(()=>{
-    const saved=sessionStorage.getItem(SESSION_KEY);
-    if(saved){try{const{user,tok,users}=JSON.parse(saved);setCurrentUser(user);setToken(tok);setAllUsers(users||[]);setScreen("app");}catch{}}
+    recordMetric("app:apertura",window.__psiqBootStarted||0,"lista");
+    const saved=readStoredSession();
+    if(saved){const{user,tok,users}=saved;setCurrentUser(user);setToken(tok);setAllUsers(users);setScreen("app");}
+  },[]);
+
+  useEffect(()=>{
+    const online=()=>setIsOffline(false),offline=()=>setIsOffline(true);
+    window.addEventListener("online",online);
+    window.addEventListener("offline",offline);
+    return()=>{window.removeEventListener("online",online);window.removeEventListener("offline",offline);};
   },[]);
 
   useEffect(()=>{
@@ -446,11 +493,16 @@ function App(){
   };
 
   const expireSession=useCallback((message="Tu sesión venció. Ingresa de nuevo.")=>{
-    sessionStorage.removeItem(SESSION_KEY);
+    sessionEpochRef.current+=1;
     if(pollRef.current){clearInterval(pollRef.current);pollRef.current=null;}
     if(agendaAbortRef.current){agendaAbortRef.current.abort();agendaAbortRef.current=null;}
+    if(pollAbortRef.current){pollAbortRef.current.abort();pollAbortRef.current=null;}
+    latestFetchIdRef.current=++fetchSequenceRef.current;
+    latestFetchKeyRef.current=null;
     pollRefreshInFlightRef.current=false;
+    manualRefreshInFlightRef.current=false;
     agendaVersionRef.current={key:null,version:null};
+    setAgendaRefresh({loading:false,error:"",updatedAt:null});
     setReservas([]);
     setBloqueos([]);
     setClipboard(null);
@@ -480,18 +532,25 @@ function App(){
     latestFetchKeyRef.current=fetchKey;
     latestFetchIdRef.current=fetchId;
     const dataVersionAtStart=dataVersionRef.current;
+    setAgendaRefresh(current=>({...current,loading:true}));
+    const failed=(error,unauthorized=false,kind="server")=>{
+      if(latestFetchIdRef.current===fetchId)setAgendaRefresh(current=>({...current,error}));
+      return {ok:false,error,unauthorized,kind};
+    };
     const task=(async()=>{
       try{
         if(!needsFullData){
           const d=await api({action:"getAgenda",token:activeToken,desde:weekStart,hasta:weekEnd},{timeoutMs:READ_TIMEOUT_MS,signal:requestController?.signal});
           if(latestFetchKeyRef.current!==fetchKey||latestFetchIdRef.current!==fetchId)return {ok:false,skipped:true};
           if(!force&&(dataVersionRef.current!==dataVersionAtStart||hasPendingWrites()))return {ok:false,skipped:true};
-          if(!d.ok)return {ok:false,error:d.error||"No se pudo cargar la semana.",unauthorized:d.error==="No autorizado"};
+          if(!d.ok)return failed(d.error||"No se pudo cargar la semana.",d.error==="No autorizado");
+          if(!Array.isArray(d.reservas)||!Array.isArray(d.bloqueos))return failed("La agenda recibida está incompleta. Intenta actualizar de nuevo.");
           const nextReservas=normalizeReservas(d.reservas);
           const nextBloqueos=normalizeBloqueos(d.bloqueos);
           setReservas(current=>mergePendingItems(current,nextReservas,resolvedId));
           setBloqueos(current=>mergePendingItems(current,nextBloqueos,resolvedId));
           agendaVersionRef.current={key:fetchKey,version:d.version||null};
+          setAgendaRefresh({loading:false,error:"",updatedAt:Date.now()});
           return {ok:true};
         }
         const [r,b]=await Promise.all([
@@ -502,16 +561,18 @@ function App(){
         if(!force&&(dataVersionRef.current!==dataVersionAtStart||hasPendingWrites()))return {ok:false,skipped:true};
         if(!r.ok||!b.ok){
           const error=!r.ok?r.error:b.error;
-          return {ok:false,error:error||"No se pudieron cargar los datos.",unauthorized:error==="No autorizado"};
+          return failed(error||"No se pudieron cargar los datos.",error==="No autorizado");
         }
+        if(!Array.isArray(r.reservas)||!Array.isArray(b.bloqueos))return failed("La agenda recibida está incompleta. Intenta actualizar de nuevo.");
         setReservas(current=>mergePendingItems(current,normalizeReservas(r.reservas),resolvedId));
         setBloqueos(current=>mergePendingItems(current,normalizeBloqueos(b.bloqueos),resolvedId));
         const fullVersion=r.version&&r.version===b.version?r.version:null;
         agendaVersionRef.current={key:fetchKey,version:fullVersion};
+        setAgendaRefresh({loading:false,error:"",updatedAt:Date.now()});
         return {ok:true};
       }catch(err){
         if(err.kind==="aborted")return {ok:false,skipped:true};
-        return {ok:false,error:requestErrorMessage(err,"cargar la agenda"),kind:err.kind||"server"};
+        return failed(requestErrorMessage(err,"cargar la agenda"),false,err.kind||"server");
       }
     })();
     fetchPromiseRef.current=task;
@@ -519,33 +580,39 @@ function App(){
     finally{
       if(fetchPromiseRef.current===task)fetchPromiseRef.current=null;
       if(agendaAbortRef.current===requestController)agendaAbortRef.current=null;
-      if(latestFetchIdRef.current===fetchId)fetchInFlightKeyRef.current=null;
+      if(latestFetchIdRef.current===fetchId){fetchInFlightKeyRef.current=null;setAgendaRefresh(current=>({...current,loading:false}));}
     }
   },[token,weekStart,weekEnd,view]);
 
   const refreshIfNeeded=useCallback(async(tkn)=>{
     const activeToken=tkn||token;
-    if(!activeToken||pollRefreshInFlightRef.current||hasPendingWrites())return {ok:false,skipped:true};
+    if(!activeToken||pollRefreshInFlightRef.current||fetchPromiseRef.current||hasPendingWrites())return {ok:false,skipped:true};
     pollRefreshInFlightRef.current=true;
+    const controller=window.AbortController?new AbortController():null;
+    pollAbortRef.current=controller;
     const startedAt=performance.now();
     const needsFullData=view==="mis reservas"||view==="todas";
     const fetchKey=`${activeToken}|${needsFullData?"full":`${weekStart}|${weekEnd}`}`;
     let result={ok:true,unchanged:true};
     try{
-      const d=await api({action:"getAgendaVersion",token:activeToken,desde:weekStart,hasta:weekEnd},{timeoutMs:POLL_TIMEOUT_MS});
+      const d=await api({action:"getAgendaVersion",token:activeToken,desde:weekStart,hasta:weekEnd},{timeoutMs:POLL_TIMEOUT_MS,signal:controller?.signal});
+      if(controller?.signal.aborted)return {ok:false,skipped:true};
       if(!d.ok){
         result={ok:false,error:d.error||"No se pudo actualizar la agenda.",unauthorized:d.error==="No autorizado"};
+        setAgendaRefresh(current=>({...current,error:result.error}));
         return result;
       }
       if(agendaVersionRef.current.key!==fetchKey||agendaVersionRef.current.version!==d.version){
         result=await fetchAll(activeToken);
-      }
+      }else setAgendaRefresh(current=>({...current,error:""}));
       return result;
     }catch(err){
+      if(err.kind==="aborted")return {ok:false,skipped:true};
       result={ok:false,error:requestErrorMessage(err,"actualizar la agenda"),kind:err.kind||"server"};
+      setAgendaRefresh(current=>({...current,error:result.error}));
       return result;
     }finally{
-      pollRefreshInFlightRef.current=false;
+      if(pollAbortRef.current===controller){pollRefreshInFlightRef.current=false;pollAbortRef.current=null;}
       recordMetric("polling:ciclo",startedAt,result.ok?"ok":result.skipped?"omitido":"error");
     }
   },[token,weekStart,weekEnd,view,fetchAll]);
@@ -592,10 +659,12 @@ function App(){
 
   const loadInitialAgenda=useCallback(async()=>{
     if(!token)return;
+    const epoch=sessionEpochRef.current;
     const startedAt=performance.now();
     setInitialLoad({status:"loading",message:""});
     setError(null);
     const result=await fetchAll(token);
+    if(epoch!==sessionEpochRef.current)return;
     recordMetric("agenda:carga-inicial",startedAt,result.ok?"ok":result.skipped?"omitido":"error");
     if(result.unauthorized){expireSession();return;}
     if(!result.ok){
@@ -628,33 +697,42 @@ function App(){
     if(pollRef.current){clearInterval(pollRef.current);pollRef.current=null;}
     if(screen!=="app"||!token||initialLoad.status!=="ready"||view==="actividad"||view==="reportes")return;
 
-    let cancelled=false;
+    let cancelled=false,busy=false;
     const needsFullData=view==="mis reservas"||view==="todas";
     const fetchKey=`${token}|${needsFullData?"full":`${weekStart}|${weekEnd}`}`;
     const pollMs=needsFullData?120000:30000;
-    const runRefresh=async()=>{
-      if(document.hidden||cancelled)return;
-      const result=await refreshIfNeeded(token);
-      if(cancelled||result?.skipped)return;
-      if(result?.unauthorized){expireSession();return;}
-      if(result&&!result.ok)setError(result.error||"No se pudo actualizar la agenda. Puedes reintentar con el botón Actualizar.");
-    };
-    const startPolling=async()=>{
-      if(agendaVersionRef.current.key!==fetchKey){
-        const result=await fetchAll(token);
-        if(cancelled)return;
+    const runRefresh=async event=>{
+      if(document.hidden||navigator.onLine===false||cancelled||busy||hasPendingWrites())return;
+      busy=true;
+      const resumed=!!event&&["visibilitychange","pageshow","online"].includes(event.type);
+      const startedAt=performance.now();
+      try{
+        if(resumed){
+          pollAbortRef.current?.abort();
+          if(fetchPromiseRef.current)await fetchPromiseRef.current;
+        }
+        if(cancelled||document.hidden)return;
+        const result=resumed||agendaVersionRef.current.key!==fetchKey
+          ?await fetchAll(token):await refreshIfNeeded(token);
+        if(cancelled||result?.skipped)return;
         if(result?.unauthorized){expireSession();return;}
-        if(!result?.ok&&!result?.skipped){setError(result?.error||"No se pudo cargar esta vista.");return;}
+      }finally{
+        busy=false;
+        if(resumed)recordMetric("agenda:regreso",startedAt,"finalizado");
       }
-      if(cancelled)return;
-      pollRef.current=setInterval(runRefresh,pollMs);
-      document.addEventListener("visibilitychange",runRefresh);
     };
-    startPolling();
+    pollRef.current=setInterval(()=>runRefresh(),pollMs);
+    document.addEventListener("visibilitychange",runRefresh);
+    window.addEventListener("pageshow",runRefresh);
+    window.addEventListener("online",runRefresh);
+    if(agendaVersionRef.current.key!==fetchKey)runRefresh();
     return()=>{
       cancelled=true;
       if(pollRef.current){clearInterval(pollRef.current);pollRef.current=null;}
       document.removeEventListener("visibilitychange",runRefresh);
+      window.removeEventListener("pageshow",runRefresh);
+      window.removeEventListener("online",runRefresh);
+      pollAbortRef.current?.abort();
     };
   },[screen,token,initialLoad.status,view,weekStart,weekEnd,fetchAll,refreshIfNeeded,expireSession]);
 
@@ -675,10 +753,11 @@ function App(){
     try{
       const d=await api({action:"login",userId,password:loginForm.password},{timeoutMs:LOGIN_TIMEOUT_MS});
       if(d.ok){
+        sessionEpochRef.current+=1;
         agendaVersionRef.current={key:null,version:null};
         setCurrentUser(d.user);setToken(d.token);setAllUsers(d.users||[]);
         setInitialLoad({status:"idle",message:""});
-        sessionStorage.setItem(SESSION_KEY,JSON.stringify({user:d.user,tok:d.token,users:d.users||[]}));
+        writeStoredSession({user:d.user,tok:d.token,users:d.users||[]});
         setScreen("app");
       }
       else setError(d.error||"Credenciales incorrectas");
@@ -686,15 +765,25 @@ function App(){
     finally{loginInFlightRef.current=false;setLoading(false);}
   };
 
-  const handleLogout=()=>expireSession("");
+  const handleLogout=()=>{
+    try{sessionStorage.removeItem(SESSION_KEY);}catch{}
+    expireSession("");
+  };
 
   const handleManualRefresh=async()=>{
     if(view==="actividad"){fetchAuditoria();return;}
     if(view==="reportes"){fetchReporte();return;}
-    const result=await fetchAll(token,true);
-    if(result?.unauthorized){expireSession();return;}
-    if(!result?.ok&&!result?.skipped)setError(result?.error||"No se pudo actualizar la agenda.");
-    else if(result?.ok)showToast("Agenda actualizada");
+    if(manualRefreshInFlightRef.current)return;
+    manualRefreshInFlightRef.current=true;
+    const startedAt=performance.now();
+    try{
+      const result=await fetchAll(token,true);
+      if(result?.unauthorized){expireSession();return;}
+      if(result?.ok)showToast("Agenda actualizada");
+    }finally{
+      manualRefreshInFlightRef.current=false;
+      recordMetric("agenda:actualizacion-manual",startedAt,"finalizado");
+    }
   };
 
   // Helpers
@@ -746,6 +835,12 @@ function App(){
     if(tipo==="bloqueo"?canManageBlock(item):canEditReserva(item))return true;
     setError("No tienes permiso para modificar este elemento en esta jornada.");return false;
   };
+  const comprobarAgendaCargada=()=>{
+    const full=view==="mis reservas"||view==="todas";
+    if(agendaVersionRef.current.key===`${token}|${full?"full":`${weekStart}|${weekEnd}`}`)return true;
+    setError("Todavía no se pudo cargar esta vista. Reintenta la actualización antes de reservar o mover elementos.");
+    return false;
+  };
   const celdaHorario=(cons,fecha,fi)=>{
     const r=getReserva(cons,fecha,fi),b=getBloqueoAt(cons,fecha,fi);
     const j=jornadasAgenda(fecha).find(j=>fi>=j.inicio&&fi<j.fin);
@@ -794,6 +889,7 @@ function App(){
 
   // CRUD reservas
   const handleSave=async()=>{
+    if(!comprobarAgendaCargada())return;
     if(hasUnresolvedCreation())return;
     if(formActionInFlightRef.current)return;
     const fi=Number(form.franjaInicio),ff=Number(form.franjaFin);
@@ -902,6 +998,7 @@ function App(){
   const onDragLeave=e=>{e.currentTarget.classList.remove("drop-target","drop-target-blocked");};
   const onDrop=async(e,cons,fecha,fi)=>{
     e.preventDefault();e.currentTarget.classList.remove("drop-target","drop-target-blocked");
+    if(!comprobarAgendaCargada()){setDragItem(null);return;}
     if(!dragItem)return;
     const item=(dragItem.type==="reserva"?reservas:bloqueos).find(item=>item.id===dragItem.id);
     if(!comprobarGestionLocal(item,dragItem.type)||!validarHorarioLocal(fecha,fi,item.duracion)){setDragItem(null);return;}
@@ -957,6 +1054,7 @@ function App(){
   };
   const handlePaste=async(cons,fecha,fi)=>{
     if(!clipboard)return;
+    if(!comprobarAgendaCargada())return;
     if(!comprobarGestionLocal(clipboard.item,clipboard.type)||!validarHorarioLocal(fecha,fi,clipboard.item.duracion))return;
     if(clipboard.type==="reserva"&&(bloqueoEnHorarioLocal(cons,fecha,fi,clipboard.item.duracion)||hasConflictLocal(cons,fecha,fi,clipboard.item.duracion))){setError("El horario de destino no está disponible.");return;}
     if(hasUnresolvedCreation())return;
@@ -981,6 +1079,7 @@ function App(){
 
   // Bloqueos
   const handleCrearBloqueo=async()=>{
+    if(!comprobarAgendaCargada())return;
     if(hasUnresolvedCreation())return;
     if(formActionInFlightRef.current)return;
     const fi=Number(bForm.franjaInicio),ff=Number(bForm.franjaFin);
@@ -1197,6 +1296,7 @@ function App(){
       if(bloqueo){if(canManageBlock(bloqueo))setBloqueoModal({mode:"view",bloqueo});return;}
       if(isBlocked(cons,fecha,fi))return;
       if(isSocio&&!canOperateReservations)return;
+      if(!comprobarAgendaCargada())return;
       const j=jornadasAgenda(fecha).find(j=>fi>=j.inicio&&fi<j.fin&&(fi-j.inicio)%j.paso===0);
       if(!j||!validarHorarioLocal(fecha,fi,j.paso*30))return;
       setModal({mode:"nueva",consultorio:cons,fecha,franja:fi});
@@ -1401,9 +1501,10 @@ function App(){
         <div><div style={{fontWeight:700,fontSize:20,color:"var(--navy)"}}>Psiquilibrium</div><div style={{fontSize:11,color:"var(--cyan)"}}>Centro de Bienestar Integral</div></div>
       </div>
       <label style={s.label}>Usuario</label>
-      <input value={loginForm.userId} onChange={e=>setLoginForm(f=>({...f,userId:e.target.value}))} placeholder="tu ID" style={{marginBottom:12}} onKeyDown={e=>e.key==="Enter"&&handleLogin()}/>
+      <input value={loginForm.userId} disabled={loading} onChange={e=>setLoginForm(f=>({...f,userId:e.target.value}))} placeholder="tu ID" style={{marginBottom:12}} onKeyDown={e=>e.key==="Enter"&&handleLogin()}/>
       <label style={s.label}>Contraseña</label>
-      <input type="password" value={loginForm.password} onChange={e=>setLoginForm(f=>({...f,password:e.target.value}))} style={{marginBottom:16}} onKeyDown={e=>e.key==="Enter"&&handleLogin()}/>
+      <input type="password" value={loginForm.password} disabled={loading} onChange={e=>setLoginForm(f=>({...f,password:e.target.value}))} style={{marginBottom:16}} onKeyDown={e=>e.key==="Enter"&&handleLogin()}/>
+      {isOffline&&<div className="notice notice-info">Sin conexión. Revisa la conexión para iniciar sesión.</div>}
       {error&&<div style={{fontSize:12,color:"var(--danger)",marginBottom:12,padding:"8px 10px",background:"var(--danger-bg)",borderRadius:8}}>{error}</div>}
       <button onClick={handleLogin} disabled={loading} style={{width:"100%",fontWeight:600,background:"var(--navy)",color:"#fff",border:"none",padding:"10px"}}>{loading?"Entrando…":"Entrar"}</button>
     </div>
@@ -1499,7 +1600,7 @@ function App(){
             {["consolidada","semana","mis reservas",...(canViewAllReservations?["todas"]:[]),...(canViewReports?["reportes"]:[]),...(canViewActivity?["actividad"]:[])].map(v=>(
               <button key={v} onClick={()=>setView(v)} className={`tab-button ${view===v?"active":""}`}>{viewLabels[v]}</button>
             ))}
-            <button onClick={handleManualRefresh} className="icon-button" style={{fontSize:12,color:"var(--muted)"}} title="Actualizar">↺</button>
+            <button onClick={handleManualRefresh} disabled={view==="actividad"?auditoriaLoading:view==="reportes"?reporteLoading:agendaRefresh.loading} className="icon-button" style={{fontSize:12,color:"var(--muted)"}} title="Actualizar" aria-label="Actualizar">↺</button>
             <button onClick={()=>window.location.reload()} className="icon-button" style={{fontSize:12,color:"var(--muted)"}} title="Recargar app">⟳ App</button>
             <button onClick={handleLogout} className="icon-button" style={{fontSize:12,color:"var(--muted)"}}>Salir</button>
           </div>
@@ -1507,6 +1608,11 @@ function App(){
       </div>
 
       {error&&<div className="notice notice-danger"><span>{error}</span><button onClick={()=>setError(null)} style={{fontSize:11,padding:"4px 8px"}}>✕</button></div>}
+      {isOffline&&<div className="notice notice-info" role="status">Sin conexión. Se conservan los datos de la última carga.</div>}
+      {agendaRefresh.error&&!["actividad","reportes"].includes(view)&&<div className="notice notice-danger agenda-refresh-notice" role="status">
+        <span>No se pudo actualizar la agenda. Se conservan los últimos datos cargados. {agendaRefresh.error}</span>
+        <button onClick={handleManualRefresh} disabled={agendaRefresh.loading} style={{fontSize:12,flexShrink:0}}>Reintentar actualización</button>
+      </div>}
       {retryOperation&&<div className="notice notice-info">
         <span>Hay una creación pendiente de confirmar. Reintentar reutiliza la misma operación y no crea duplicados.</span>
         <div className="toolbar-actions">
