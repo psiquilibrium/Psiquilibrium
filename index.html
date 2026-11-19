@@ -87,6 +87,12 @@ button:disabled{opacity:0.5;cursor:default;}
 .agenda-refresh-notice{flex-wrap:wrap;}
 .agenda-refresh-notice>span{flex:1 1 320px;min-width:0;}
 .agenda-refresh-notice>button{margin-left:auto;}
+.year-end-notice{margin-bottom:12px;padding:10px 12px;background:var(--cyan-light);border-left:3px solid var(--cyan);font-size:12px;line-height:1.45;overflow-wrap:anywhere;}
+.year-end-notice h2{font-size:14px;font-weight:700;margin-bottom:6px;}
+.year-end-dates{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:4px 16px;}
+.year-end-notice summary{cursor:pointer;padding:8px 0;min-height:36px;color:var(--navy);}
+.year-end-notice p+p{margin-top:6px;}
+.year-end-reminder{margin-bottom:12px;padding:8px 10px;background:var(--cyan-light);border-left:3px solid var(--cyan);font-size:12px;line-height:1.45;overflow-wrap:anywhere;}
 .floating-notice{position:fixed;z-index:999;padding:10px 14px;border-radius:10px;font-size:13px;border:1px solid var(--border);box-shadow:0 8px 24px rgba(27,58,107,0.14);display:flex;gap:10px;align-items:center;}
 .toast-notice{top:16px;right:16px;}
 .clipboard-notice{top:16px;left:50%;transform:translateX(-50%);}
@@ -242,6 +248,10 @@ function finalesAgenda(fecha,fi,especiales){
 }
 function fmt(d){return `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}`;}
 function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;}
+// Medianoche del 11 de enero de 2027 en America/Bogota, independiente del equipo.
+const FIN_ANO_RETIRO_MS=Date.parse("2027-01-11T00:00:00-05:00");
+function avisoFinAnoVigente(ahora=Date.now()){return ahora<FIN_ANO_RETIRO_MS;}
+function fechaConRecordatorioFinAno(fecha){return fecha>="2026-12-23"&&fecha<="2027-01-10";}
 function createOperationId(){
   if(window.crypto?.randomUUID)return `op_${window.crypto.randomUUID()}`;
   return `op_${Date.now()}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
@@ -348,6 +358,7 @@ function App(){
   const [initialLoad,setInitialLoad]=useState({status:"idle",message:""});
   const [agendaRefresh,setAgendaRefresh]=useState({loading:false,error:"",updatedAt:null});
   const [isOffline,setIsOffline]=useState(()=>navigator.onLine===false);
+  const [mostrarAvisoFinAno,setMostrarAvisoFinAno]=useState(avisoFinAnoVigente);
   const [form,setForm]=useState({nota:"",franjaInicio:"0",franjaFin:"2",profesionalId:""});
   const [bForm,setBForm]=useState({nota:"",franjaInicio:"0",franjaFin:"2",repeticion:"ninguna",consultorio:"0"});
   const [todasFiltros,setTodasFiltros]=useState(()=>{
@@ -466,10 +477,26 @@ function App(){
   },[]);
 
   useEffect(()=>{
-    const online=()=>setIsOffline(false),offline=()=>setIsOffline(true);
+    let avisoTimeout=null;
+    const revisarAviso=()=>{
+      if(document.hidden)return;
+      clearTimeout(avisoTimeout);
+      const vigente=avisoFinAnoVigente();
+      setMostrarAvisoFinAno(vigente);
+      // setTimeout admite como maximo unos 24 dias; no se consulta al servidor.
+      if(vigente)avisoTimeout=setTimeout(revisarAviso,Math.min(FIN_ANO_RETIRO_MS-Date.now(),2147483647));
+    };
+    const online=()=>{setIsOffline(false);revisarAviso();},offline=()=>setIsOffline(true);
     window.addEventListener("online",online);
     window.addEventListener("offline",offline);
-    return()=>{window.removeEventListener("online",online);window.removeEventListener("offline",offline);};
+    window.addEventListener("pageshow",revisarAviso);
+    document.addEventListener("visibilitychange",revisarAviso);
+    revisarAviso();
+    return()=>{
+      clearTimeout(avisoTimeout);
+      window.removeEventListener("online",online);window.removeEventListener("offline",offline);
+      window.removeEventListener("pageshow",revisarAviso);document.removeEventListener("visibilitychange",revisarAviso);
+    };
   },[]);
 
   useEffect(()=>{
@@ -1620,6 +1647,20 @@ function App(){
         </div>
       </div>}
 
+      {mostrarAvisoFinAno&&["consolidada","semana","todos"].includes(view)&&<section className="year-end-notice" aria-labelledby="year-end-title">
+        <h2 id="year-end-title">Atención de fin de año</h2>
+        <ul className="year-end-dates">
+          <li><strong>Cierre:</strong> del 23 de diciembre de 2026 al 2 de enero de 2027.</li>
+          <li><strong>Reapertura:</strong> lunes 4 de enero de 2027.</li>
+          <li><strong>Regreso de Valentina:</strong> lunes 11 de enero de 2027.</li>
+        </ul>
+        <details>
+          <summary>Atención del 4 al 10 de enero</summary>
+          <p>Del 4 al 10 de enero, Valentina seguirá de vacaciones. Durante los horarios habilitados, podrán gestionar sus reservas directamente desde la app.</p>
+          <p>Tengan presentes estas fechas al agendar.</p>
+        </details>
+      </section>}
+
       {["consolidada","semana","todos"].includes(view)&&<>
         <div className="special-label" style={{marginBottom:10}}>Sábado 07:00–08:00 y 12:00–18:00; domingo · Gestión: administradores y Valentina</div>
         {reservasAnteriores.length>0&&<details style={{marginBottom:12,borderBottom:"1px solid var(--border)",paddingBottom:10}}>
@@ -2118,6 +2159,7 @@ function App(){
             {modal.mode==="nueva"&&(<>
               <div style={{fontWeight:600,fontSize:15,marginBottom:4,color:"var(--navy)"}}>Nueva reserva</div>
               <div style={{...s.muted,marginBottom:16}}>{CONS[modal.consultorio]} · {DIAS_FULL[weekDates.findIndex(d=>dateKey(d)===modal.fecha)]||modal.fecha}</div>
+              {mostrarAvisoFinAno&&fechaConRecordatorioFinAno(modal.fecha)&&<p className="year-end-reminder" role="note" aria-label="Recordatorio de fin de año">Cierre del 23 de diciembre de 2026 al 2 de enero de 2027. Reapertura: lunes 4 de enero de 2027. Regreso de Valentina: lunes 11 de enero de 2027.</p>}
               {tocaJornadaEspecial({fecha:modal.fecha,franja:Number(form.franjaInicio),duracion:(Number(form.franjaFin)-Number(form.franjaInicio))*30})&&<div className="special-label" style={{marginBottom:8}}>Jornada especial · Gestión: administradores y Valentina</div>}
               {canCreateForOthers&&(<><label style={s.label}>Profesional</label>
                 <select value={form.profesionalId} onChange={e=>setForm(f=>({...f,profesionalId:e.target.value}))} style={{marginBottom:12}}>
