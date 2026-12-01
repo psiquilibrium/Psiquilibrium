@@ -44,6 +44,8 @@ function handle(e) {
       case "getAgendaVersion":       return respMedida(getAgendaVersion(merged), action, startedAt);
       case "getReservas":            return respMedida(getReservas(token), action, startedAt);
       case "getReporteReservas":     return respMedida(getReporteReservas(merged, token), action, startedAt);
+      case "getCuadre":              return resp(getCuadre(merged, token));
+      case "registrarCuadre":        return resp(e.postData ? registrarCuadre(merged, token) : {ok:false,error:"Usa el formulario de caja."});
       case "crearReserva":           return resp(crearReserva(merged, token));
       case "editarReserva":          return resp(editarReserva(merged, token));
       case "eliminarReserva":        return resp(eliminarReserva(merged, token));
@@ -821,7 +823,8 @@ function getAuditoria(body, token) {
   if (lastRow < 2) return { ok: true, eventos: [] };
   const startRow = Math.max(2, lastRow - limit + 1);
   const data = sheet.getRange(startRow, 1, lastRow - startRow + 1, 10).getValues();
-  const eventos = data.reverse().map(row => ({
+  const verCaja = data.some(row=>row[5]==="caja") && cajaAutorizada(actorAgendaVerificado(token));
+  const eventos = data.reverse().filter(row=>row[5]!=="caja" || verCaja).map(row => ({
     timestamp: row[0] instanceof Date ? Utilities.formatDate(row[0], Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss") : String(row[0] || ""),
     userId: String(row[1] || ""),
     nombre: String(row[2] || row[1] || ""),
@@ -903,7 +906,7 @@ function crearRespaldoManual(token) {
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const timestamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd_HHmm");
-    const hojas = [SHEET_RESERVAS, SHEET_BLOQUEOS, SHEET_USUARIOS, SHEET_AUDITORIA, SHEET_OPERACIONES];
+    const hojas = [SHEET_RESERVAS, SHEET_BLOQUEOS, SHEET_USUARIOS, SHEET_AUDITORIA, SHEET_OPERACIONES, ...(user.rol==="admin"?[CAJA_HOJA]:[])];
     const creadas = [];
     const omitidas = [];
 
@@ -1712,7 +1715,7 @@ function verificarAuditoriaIntegridad(informe, hoja, usuarios, reservas, bloqueo
   }
   validarEncabezadosIntegridad(informe, hoja, ["timestamp", ["userid", "usuario"], "nombre", "rol", "accion", "tipo", ["elementoid", "id"], "resumen", "antes", "despues", "operationid"], 10);
   const acciones = ["crear", "editar", "mover", "cancelar", "reconfirmar", "eliminar", "respaldo", "activar", "desactivar"];
-  const tipos = ["reserva", "bloqueo", "usuario", "sistema"];
+  const tipos = ["reserva", "bloqueo", "usuario", "sistema", "caja"];
   const duplicadosSinOperacion = {};
   const recienteDesde = Date.now() - INTEGRITY_RECENT_AUDIT_DAYS * 24 * 60 * 60 * 1000;
 
@@ -2210,6 +2213,219 @@ function bloqueoAplicaEnRango(fechaBloqueo, desde, hasta) {
     cursor.setDate(cursor.getDate() + 1);
   }
   return false;
+}
+
+// Libro de arriendos: cada fila confirma una operación completa, incluso un pago repartido.
+const CAJA_HOJA = "CajaArriendos";
+const CAJA_COLUMNAS = ["operationId","huella","asientoJSON"];
+const CAJA_POLITICA = "Arriendos v1: anticipo 50% hasta día anterior; saldo al finalizar; cancelación 14:00, prórroga 15:00 Bogotá; tardía o inasistencia 50%.";
+function cajaAutorizada(actor){return actor.ok&&(actor.user.rol==="admin"||(actor.user.rol==="asistente"&&actor.user.id===VALENTINA_USER_ID));}
+function cajaExigir(condicion,mensaje){if(!condicion)throw new Error(mensaje);}
+function cajaPesos(v){
+  cajaExigir(typeof v==="number"&&Number.isSafeInteger(v)&&v>=0&&v<=99999999999,"Indica un importe válido en pesos enteros.");
+  return v;
+}
+function cajaLibro(ss){
+  const hoja=ss.getSheetByName(CAJA_HOJA);
+  if(!hoja)return {hoja:null,asientos:[]};
+  const [cab,...filas]=hoja.getDataRange().getValues();
+  cajaExigir(JSON.stringify(cab)===JSON.stringify(CAJA_COLUMNAS),"Revisa los encabezados de CajaArriendos; no se modificó el libro.");
+  const asientos=filas.map(([id,huella,json])=>{
+    const e=JSON.parse(json);
+    cajaExigir(id===e.id&&huella===e.huella,"Hay una fila inconsistente en CajaArriendos.");
+    return e;
+  });
+  return {hoja,asientos};
+}
+function cajaReservas(ss,fecha){
+  const hoja=ss.getSheetByName(SHEET_RESERVAS);
+  cajaExigir(hoja,"Falta la hoja de reservas.");
+  const n=hoja.getLastRow()-1;
+  if(n<=0)return [];
+  const fechas=hoja.getRange(2,4,n,1).getValues();
+  const indices=[];fechas.forEach(([valor],i)=>{if(fechaToString(valor)===fecha)indices.push(i);});
+  if(!indices.length)return [];
+  const inicio=indices[0],filas=indices[indices.length-1]-inicio+1;
+  const datos=hoja.getRange(inicio+2,1,filas,6).getValues(),estados=hoja.getRange(inicio+2,8,filas,3).getValues();
+  // Excluir la columna G (nota); la versión financiera solo depende de los datos operativos.
+  return indices.map(i=>reservaFromRow([...datos[i-inicio],"",...estados[i-inicio]])).filter(Boolean).map(r=>({id:r.id,userId:r.userId,fecha:r.fecha,franja:r.franja,
+      duracion:r.duracion,consultorio:r.consultorio,estado:r.estado,version:r.version}));
+}
+function cajaCuenta(mapa,id){
+  if(!mapa.has(id))mapa.set(id,{credito:0,devolver:0});
+  return mapa.get(id);
+}
+function cajaProyectar(asientos,fecha){
+  const pasados=asientos.filter(e=>e.fecha<=fecha),dia=pasados.filter(e=>e.fecha===fecha);
+  const anulados=new Set(pasados.filter(e=>e.tipo==="reverso").map(e=>e.origen));
+  const fichas=new Map(),cuentas=new Map();
+  const t={base:200000,inicial:null,efectivo:0,transferencia:0,gastos:0,entregas:0,devolucionEfectivo:0,devolucionTransferencia:0,conteo:null,explicacion:"",esperado:null,diferencia:null};
+  let ultimo=null;
+  for(const e of pasados){
+    if(anulados.has(e.id)||e.tipo==="reverso")continue;
+    if(e.userId){
+      const c=cajaCuenta(cuentas,e.userId);
+      c.credito+=e.credito||0;c.devolver+=e.devolver||0;
+    }
+    for(const l of e.lineas||[]){
+      const f=fichas.get(l.ref.id)||{...l.ref,cargo:0,aplicado:0,prorroga:false};
+      Object.assign(f,l.ref);f.cargo+=l.cargo||0;f.aplicado+=l.aplicado||0;
+      if(e.tipo==="prorroga")f.prorroga=true;
+      if(e.regla){f.regla=e.regla;f.valor=e.valor;}
+      fichas.set(f.id,f);
+    }
+    if(e.tipo==="apertura")t.base=e.base;
+    if(e.fecha!==fecha)continue;
+    ultimo=e.id;
+    if(e.tipo==="apertura"){t.base=e.base;t.inicial=e.inicial;}
+    if(e.tipo==="conteo"){t.conteo=e.valor;t.explicacion=e.motivo;}
+    if(e.tipo==="gasto")t.gastos+=e.valor;
+    else if(e.tipo==="entrega")t.entregas+=e.valor;
+    else if(e.tipo==="devolucion"){t.devolucionEfectivo+=e.efectivo;t.devolucionTransferencia+=e.transferencia;}
+    else {t.efectivo+=e.efectivo||0;t.transferencia+=e.transferencia||0;}
+  }
+  if(t.inicial!==null)t.esperado=t.inicial+t.efectivo-t.gastos-t.entregas-t.devolucionEfectivo;
+  if(t.conteo!==null)t.diferencia=t.conteo-t.esperado;
+  t.pendiente=[...fichas.values()].reduce((n,f)=>n+f.cargo-f.aplicado,0);
+  return {t,fichas,cuentas,dia,ultimo,anulados};
+}
+function getCuadre(body,token){
+  const actor=actorAgendaVerificado(token);
+  if(!cajaAutorizada(actor))return {ok:false,error:"Sin permiso para la caja de arriendos."};
+  const {fecha,servicio=fecha}=body;
+  if(!esFechaValida(fecha)||!esFechaValida(servicio))return {ok:false,error:"Selecciona fechas válidas."};
+  const ss=SpreadsheetApp.getActiveSpreadsheet(),{asientos}=cajaLibro(ss);
+  const p=cajaProyectar(asientos,fecha),reservas=cajaReservas(ss,servicio);
+  const seleccion=new Set(reservas.map(r=>r.id)),last=asientos[asientos.length-1];
+  return {ok:true,fecha,servicio,version:last?last.id:"",ultimaFecha:last?last.fecha:null,reservas,
+    fichas:[...p.fichas.values()].filter(f=>f.cargo!==f.aplicado||f.fecha===servicio||seleccion.has(f.id)),
+    cuentas:[...p.cuentas].map(([userId,c])=>({userId,...c})),totales:p.t,ultimo:p.ultimo,
+    movimientos:p.dia.map(e=>({...e,huella:undefined,anulado:p.anulados.has(e.id)}))};
+}
+function cajaPreparar(b,actor,p,reservas,id){
+  const e={id,fecha:b.fecha,tipo:b.tipo,userId:String(b.userId||""),actor:actor.user.id,rol:actor.user.rol,
+    hora:new Date().toISOString(),motivo:String(b.motivo||"").trim(),lineas:[]};
+  cajaExigir(e.motivo.length<=240,"El concepto admite hasta 240 caracteres.");
+  const motivo=()=>cajaExigir(e.motivo,"Escribe el concepto o motivo.");
+  if(e.tipo==="reverso"){
+    motivo();cajaExigir(p.ultimo&&p.ultimo===b.origen,"Solo se puede revertir el último asiento vigente del día.");
+    e.origen=b.origen;return e;
+  }
+  cajaExigir(p.t.conteo===null,"El día tiene conteo confirmado. Revierte el conteo antes de registrar cambios.");
+  if(e.tipo==="apertura"){
+    cajaExigir(p.t.inicial===null,"La caja ya tiene apertura.");
+    e.base=cajaPesos(b.base);e.inicial=cajaPesos(b.inicial);return e;
+  }
+  cajaExigir(p.t.inicial!==null,"Registra primero la apertura real.");
+  if(e.tipo==="conteo"){
+    e.valor=cajaPesos(b.valor);if(e.valor!==p.t.esperado)motivo();return e;
+  }
+  if(["gasto","entrega"].includes(e.tipo)){
+    motivo();e.valor=cajaPesos(b.valor);cajaExigir(e.valor>0&&e.valor<=p.t.esperado,"Verifica el importe y el efectivo disponible.");return e;
+  }
+  cajaExigir(e.userId,"Selecciona el profesional.");
+  const c=cajaCuenta(p.cuentas,e.userId);
+  const profesionalRef=id=>{
+    const f=p.fichas.get(id);
+    cajaExigir(f&&f.userId===e.userId,"El cargo no corresponde al profesional.");
+    return f;
+  };
+  if(["liquidacion","prorroga"].includes(e.tipo)){
+    const rs=reservas.filter(r=>r.id===b.reservaId),prev=p.fichas.get(b.reservaId);
+    cajaExigir(rs.length===1&&rs[0].version===b.reservaVersion&&rs[0].userId===e.userId&&(!prev||prev.userId===e.userId),"La reserva cambió o no está disponible. Actualiza y revisa.");
+    const r=rs[0],f=prev||{cargo:0,aplicado:0};
+    e.politica=CAJA_POLITICA;
+    if(e.tipo==="prorroga"){
+      motivo();cajaExigir(!f.prorroga,"Ya existe una prórroga registrada.");e.lineas=[{ref:r}];return e;
+    }
+    e.regla=b.regla;e.valor=cajaPesos(b.valor);
+    cajaExigir(e.valor>0&&["ordinaria","oportuna","tardia","inasistencia","liberada","exenta"].includes(e.regla),"Confirma el valor reservado y el criterio.");
+    if(prev?.regla||e.regla!=="ordinaria")motivo();
+    if(["oportuna","tardia"].includes(e.regla)){
+      const aviso=String(b.aviso||""),limite=Date.parse(r.fecha+"T"+(f.prorroga?"15":"14")+":00:00-05:00")-86400000;
+      cajaExigir(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(aviso)&&esFechaValida(aviso.slice(0,10)),"Indica cuándo se recibió la cancelación (Bogotá).");
+      const instante=Date.parse(aviso+":00-05:00");
+      cajaExigir(Number.isFinite(instante)&&(e.regla==="oportuna"?instante<=limite:instante>limite),"El criterio no coincide con la hora de aviso y el plazo registrado.");
+      e.aviso=aviso;
+    }
+    const penal=["tardia","inasistencia"].includes(e.regla);
+    if(penal)cajaExigir(e.valor%2===0,"El 50 % no es un peso entero. Revisa el importe; no se redondea automáticamente.");
+    const cargo=e.regla==="ordinaria"?e.valor:penal?e.valor/2:0,exceso=Math.max(0,f.aplicado-cargo);
+    if(exceso){
+      cajaExigir(["credito","devolver"].includes(b.destino),"Elige saldo a favor o devolución pendiente.");
+      e[b.destino]=exceso;
+    }
+    e.lineas=[{ref:r,cargo:cargo-f.cargo,aplicado:-exceso}];return e;
+  }
+  if(["deuda","creditoInicial"].includes(e.tipo)){
+    motivo();e.valor=cajaPesos(b.valor);cajaExigir(e.valor>0,"Indica un valor mayor a cero.");
+    if(e.tipo==="deuda")e.lineas=[{ref:{id:"D_"+id,userId:e.userId,fecha:e.fecha,concepto:e.motivo},cargo:e.valor}];
+    else e.credito=e.valor;
+    return e;
+  }
+  if(e.tipo==="devolucion"){
+    motivo();e.efectivo=cajaPesos(b.efectivo);e.transferencia=cajaPesos(b.transferencia);e.valor=e.efectivo+e.transferencia;
+    cajaExigir(e.valor>0&&e.valor<=c.devolver&&e.efectivo<=p.t.esperado,"Verifica la devolución pendiente y el efectivo disponible.");
+    e.devolver=-e.valor;return e;
+  }
+  cajaExigir(["anticipo","abono","pago","aplicar","paquete","otroIngreso","anticipoLibre"].includes(e.tipo),"Movimiento desconocido.");
+  if(e.tipo!=="aplicar"){e.efectivo=cajaPesos(b.efectivo);e.transferencia=cajaPesos(b.transferencia);}
+  if(["paquete","otroIngreso","anticipoLibre"].includes(e.tipo)){motivo();e.valor=e.efectivo+e.transferencia;cajaExigir(e.valor>0,"Indica el importe recibido.");if(e.tipo==="anticipoLibre")e.credito=e.valor;return e;}
+  cajaExigir(Array.isArray(b.reparto)&&b.reparto.length&&b.reparto.length<=80,"Indica el reparto entre los cargos.");
+  const ids=new Set();e.valor=0;
+  for(const l of b.reparto){
+    const f=profesionalRef(l.id),importe=cajaPesos(l.importe),pendiente=f.cargo-f.aplicado;
+    cajaExigir(!ids.has(l.id)&&importe>0&&importe<=pendiente,"Revisa el reparto: hay un cargo repetido o un importe superior a la deuda.");
+    if(e.tipo==="pago")cajaExigir(importe===pendiente,"Para un pago parcial selecciona Abono.");
+    ids.add(l.id);e.valor+=importe;
+    const {id:refId,userId,fecha,franja,duracion,consultorio,concepto}=f;
+    e.lineas.push({ref:{id:refId,userId,fecha,franja,duracion,consultorio,concepto},aplicado:importe});
+  }
+  if(e.tipo==="aplicar"){cajaExigir(e.valor<=c.credito,"Saldo a favor insuficiente.");e.credito=-e.valor;}
+  else cajaExigir(e.valor===e.efectivo+e.transferencia,"El reparto debe coincidir con el dinero recibido.");
+  return e;
+}
+function cajaAuditar(e){
+  const user={id:e.actor,rol:e.rol};
+  const resumen=(e.autorNombre||e.actor)+" registró en caja de arriendos: "+e.tipo+" · "+e.fecha;
+  return registrarAuditoriaUnaVez(user,e.tipo==="reverso"?"editar":"crear","caja",e.id,resumen,null,{fecha:e.fecha,tipo:e.tipo,origen:e.origen||null},e.id);
+}
+function registrarCuadre(body,token){
+  return withWriteLock(()=>{
+    const actor=actorAgendaVerificado(token);
+    if(!cajaAutorizada(actor))return {ok:false,error:"Sin permiso para la caja de arriendos."};
+    const ss=SpreadsheetApp.getActiveSpreadsheet(),libro=cajaLibro(ss),a=libro.asientos,last=a[a.length-1];
+    const b=body.asiento,op=normalizarOperationId(body.operationId);
+    if(!op||!b||!esFechaValida(b.fecha))return {ok:false,error:"Operación o fecha inválida."};
+    const id="CAJA_"+op,huella=hashOperacion(JSON.stringify([actor.user.id,b])),existente=a.find(e=>e.id===id);
+    let e=existente;
+    if(existente&&existente.huella!==huella)return {ok:false,error:"La operación ya fue usada con otros datos."};
+    if(!existente){
+      if(body.version!==(last?last.id:""))return {ok:false,rechazado:true,error:"La caja cambió. Actualiza y revisa antes de confirmar."};
+      if((last&&b.fecha<last.fecha)||b.fecha>Utilities.formatDate(new Date(),"America/Bogota","yyyy-MM-dd"))return {ok:false,rechazado:true,error:"Usa la última fecha operativa o una posterior, no futura. Imputa pagos anteriores desde la caja del día."};
+      const p=cajaProyectar(a,b.fecha);
+      try{
+        if(b.userId){
+          const matches=leerRegistroUsuarios(ss).porId[normalizarUserId(b.userId)]||[];
+          cajaExigir(matches.length===1&&matches[0].id===b.userId&&(matches[0].rol==="profesional"||[...p.fichas.values()].some(f=>f.userId===b.userId)),"Selecciona un profesional con ID único.");
+        }
+        const rs=["liquidacion","prorroga"].includes(b.tipo)?cajaReservas(ss,b.servicio):[];
+        e=cajaPreparar(b,actor,p,rs,id);e.huella=huella;e.autorNombre=actor.user.nombre;
+        cajaExigir(JSON.stringify(e).length<45000,"Divide el movimiento en menos cargos.");
+      }catch(err){return {ok:false,rechazado:true,error:err.message};}
+      // Si la ejecución anterior terminó entre el asiento y su auditoría, repararla primero.
+      if(last&&!cajaAuditar(last))return {ok:false,retryable:true,error:"No se pudo confirmar Actividad. Reintenta la operación."};
+      const hoja=libro.hoja||ss.insertSheet(CAJA_HOJA);
+      if(!libro.hoja)hoja.appendRow(CAJA_COLUMNAS);
+      hoja.appendRow([id,huella,JSON.stringify(e)]);
+      SpreadsheetApp.flush();
+    }
+    if(!cajaAuditar(e)){
+      return {ok:false,retryable:true,error:"Asiento registrado; falta confirmar Actividad. Reintenta la misma operación."};
+    }
+    SpreadsheetApp.flush();
+    return {ok:true,id};
+  });
 }
 
 function getAgendaCacheVersion() {

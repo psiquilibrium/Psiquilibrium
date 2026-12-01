@@ -93,6 +93,15 @@ button:disabled{opacity:0.5;cursor:default;}
 .year-end-notice summary{cursor:pointer;padding:8px 0;min-height:36px;color:var(--navy);}
 .year-end-notice p+p{margin-top:6px;}
 .year-end-reminder{margin-bottom:12px;padding:8px 10px;background:var(--cyan-light);border-left:3px solid var(--cyan);font-size:12px;line-height:1.45;overflow-wrap:anywhere;}
+.caja section{margin:16px 0;border-top:1px solid var(--border);padding-top:12px;}
+.caja h2,.caja h3{font-size:15px;margin-bottom:8px;}
+.caja .campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:8px;align-items:end;}
+.caja label,.caja small{display:block;font-size:12px;overflow-wrap:anywhere;}
+.caja label input,.caja label select{margin-top:3px;min-width:0;}
+.caja fieldset{border:0;min-width:0;}
+.caja .renglon{padding:7px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere;font-size:13px;}
+.caja .cifras{display:flex;flex-wrap:wrap;gap:8px 22px;background:var(--cyan-light);padding:10px 12px;margin-top:12px;}
+.caja .cifras strong{display:block;font-size:16px;font-variant-numeric:tabular-nums;}
 .floating-notice{position:fixed;z-index:999;padding:10px 14px;border-radius:10px;font-size:13px;border:1px solid var(--border);box-shadow:0 8px 24px rgba(27,58,107,0.14);display:flex;gap:10px;align-items:center;}
 .toast-notice{top:16px;right:16px;}
 .clipboard-notice{top:16px;left:50%;transform:translateX(-50%);}
@@ -140,6 +149,7 @@ button:disabled{opacity:0.5;cursor:default;}
 .mobile-day-button.selected{background:var(--navy);color:#fff;border-color:var(--navy);box-shadow:0 2px 8px rgba(27,58,107,0.2);}
 .mobile-day-button.today:not(.selected){background:var(--cyan-light);border-color:var(--cyan);}
 @media(max-width:720px){
+  .caja .campos{grid-template-columns:1fr;}
   #root{padding:0.75rem;}
   button{min-height:42px;padding:9px 12px;}
   input,select{min-height:42px;font-size:16px;}
@@ -272,7 +282,8 @@ async function api(params,{timeoutMs=WRITE_TIMEOUT_MS,signal=null}={}){
   const startedAt=performance.now();
   const sentAt=Date.now();
   const u=new URL(SCRIPT_URL);
-  Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));
+  const postCaja=action==="registrarCuadre"||action==="getCuadre";
+  if(!postCaja)Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));
   if(signal?.aborted)throw apiError("aborted","La solicitud fue reemplazada por una más reciente");
   const controller=(timeoutMs||signal)&&window.AbortController?new AbortController():null;
   let timedOut=false;
@@ -296,7 +307,7 @@ async function api(params,{timeoutMs=WRITE_TIMEOUT_MS,signal=null}={}){
   try{
     if(navigator.onLine===false)throw apiError("offline","No hay conexión a internet");
     const request=(async()=>{
-      const res=await fetch(u.toString(),{redirect:"follow",signal:controller?.signal});
+      const res=await fetch(u.toString(),{redirect:"follow",signal:controller?.signal,...(postCaja?{method:"POST",body:JSON.stringify(params)}:{})});
       if(!res.ok)throw apiError("server",`Respuesta del servidor ${res.status}`);
       try{return await res.json();}
       catch{throw apiError("server","El servidor devolvió una respuesta inválida");}
@@ -414,6 +425,7 @@ function App(){
   const canCreateForOthers=isAdmin||isAssistant;
   const canManageBlocks=isAdmin||isAssistant;
   const canManageSpecial=currentUser?.gestionaJornadasEspeciales===true;
+  const canManageCash=isAdmin||(isAssistant&&currentUser?.id==="valentina");
   const canManageSchedule=item=>!tocaJornadaEspecial(item)||canManageSpecial;
   const canEditReserva=item=>!!item&&canManageSchedule(item)&&(canOperateReservations||currentUser?.id===item.userId);
   const canDeleteReserva=item=>!!item&&item.estado==="cancelada"&&canDeleteCancelledReservations&&canManageSchedule(item);
@@ -722,7 +734,7 @@ function App(){
 
   useEffect(()=>{
     if(pollRef.current){clearInterval(pollRef.current);pollRef.current=null;}
-    if(screen!=="app"||!token||initialLoad.status!=="ready"||view==="actividad"||view==="reportes")return;
+    if(screen!=="app"||!token||initialLoad.status!=="ready"||["actividad","reportes","caja"].includes(view))return;
 
     let cancelled=false,busy=false;
     const needsFullData=view==="mis reservas"||view==="todas";
@@ -1598,8 +1610,8 @@ function App(){
   });
   const accionTexto={crear:"Creada",editar:"Editada",activar:"Activada",desactivar:"Desactivada",mover:"Movida",cancelar:"Cancelada",reconfirmar:"Reconfirmada",eliminar:"Eliminada",respaldo:"Respaldo"};
   const accionColor={crear:"var(--success)",editar:"var(--navy)",activar:"var(--success)",desactivar:"var(--danger)",mover:"#9B3FA0",cancelar:"var(--danger)",reconfirmar:"var(--success)",eliminar:"var(--muted)",respaldo:"var(--blocked-border)"};
-  const tipoTexto={reserva:"Reserva",bloqueo:"Bloqueo",usuario:"Usuario",sistema:"Sistema"};
-  const viewLabels={"consolidada":"Agenda","semana":"Semana","mis reservas":"Mis reservas",todas:"Todas",reportes:"Reportes",actividad:"Actividad"};
+  const tipoTexto={reserva:"Reserva",bloqueo:"Bloqueo",usuario:"Usuario",sistema:"Sistema",caja:"Caja de arriendos"};
+  const viewLabels={"consolidada":"Agenda","semana":"Semana","mis reservas":"Mis reservas",todas:"Todas",reportes:"Reportes",actividad:"Actividad",caja:"Cobros"};
   const severidadTexto={critico:"Crítico",advertencia:"Advertencia",informativo:"Informativo"};
   const severidadColor={critico:"var(--danger)",advertencia:"#8a6500",informativo:"var(--navy)"};
 
@@ -1624,10 +1636,10 @@ function App(){
             </div>
           </div>
           <div className="tabs">
-            {["consolidada","semana","mis reservas",...(canViewAllReservations?["todas"]:[]),...(canViewReports?["reportes"]:[]),...(canViewActivity?["actividad"]:[])].map(v=>(
+            {["consolidada","semana","mis reservas",...(canViewAllReservations?["todas"]:[]),...(canViewReports?["reportes"]:[]),...(canViewActivity?["actividad"]:[]),...(canManageCash?["caja"]:[])].map(v=>(
               <button key={v} onClick={()=>setView(v)} className={`tab-button ${view===v?"active":""}`}>{viewLabels[v]}</button>
             ))}
-            <button onClick={handleManualRefresh} disabled={view==="actividad"?auditoriaLoading:view==="reportes"?reporteLoading:agendaRefresh.loading} className="icon-button" style={{fontSize:12,color:"var(--muted)"}} title="Actualizar" aria-label="Actualizar">↺</button>
+            {view!=="caja"&&<button onClick={handleManualRefresh} disabled={view==="actividad"?auditoriaLoading:view==="reportes"?reporteLoading:agendaRefresh.loading} className="icon-button" style={{fontSize:12,color:"var(--muted)"}} title="Actualizar" aria-label="Actualizar">↺</button>}
             <button onClick={()=>window.location.reload()} className="icon-button" style={{fontSize:12,color:"var(--muted)"}} title="Recargar app">⟳ App</button>
             <button onClick={handleLogout} className="icon-button" style={{fontSize:12,color:"var(--muted)"}}>Salir</button>
           </div>
@@ -1636,7 +1648,7 @@ function App(){
 
       {error&&<div className="notice notice-danger"><span>{error}</span><button onClick={()=>setError(null)} style={{fontSize:11,padding:"4px 8px"}}>✕</button></div>}
       {isOffline&&<div className="notice notice-info" role="status">Sin conexión. Se conservan los datos de la última carga.</div>}
-      {agendaRefresh.error&&!["actividad","reportes"].includes(view)&&<div className="notice notice-danger agenda-refresh-notice" role="status">
+      {agendaRefresh.error&&!["actividad","reportes","caja"].includes(view)&&<div className="notice notice-danger agenda-refresh-notice" role="status">
         <span>No se pudo actualizar la agenda. Se conservan los últimos datos cargados. {agendaRefresh.error}</span>
         <button onClick={handleManualRefresh} disabled={agendaRefresh.loading} style={{fontSize:12,flexShrink:0}}>Reintentar actualización</button>
       </div>}
@@ -2054,6 +2066,7 @@ function App(){
         </div>
       )}
 
+      {view==="caja"&&canManageCash&&<CuadreDiario key={currentUser.id} token={token} actor={currentUser.id} users={allUsers}/>}
       {/* ── ACTIVIDAD ── */}
       {view==="actividad"&&canViewActivity&&(
         <div>
@@ -2074,6 +2087,7 @@ function App(){
                   <option value="reserva">Reservas</option>
                   <option value="bloqueo">Bloqueos</option>
                   <option value="usuario">Usuarios</option>
+                  {canManageCash&&<option value="caja">Caja de arriendos</option>}
                 </select>
               </div>
               <div><label style={s.label}>Acción</label>
@@ -2288,6 +2302,135 @@ function App(){
       )}
     </div>
   );
+}
+const tiposCaja={apertura:"Apertura de caja",liquidacion:"Liquidación de reserva",prorroga:"Prórroga hasta las 15:00",anticipo:"Anticipo",anticipoLibre:"Anticipo sin asignar",abono:"Abono",pago:"Pago completo",deuda:"Deuda sin reserva",creditoInicial:"Saldo a favor de apertura",aplicar:"Aplicar saldo a favor",devolucion:"Devolución realizada",paquete:"Compra de paquete",otroIngreso:"Otro cobro de arriendo",gasto:"Gasto en efectivo",entrega:"Entrega o retiro de efectivo",conteo:"Conteo final",reverso:"Revertir último asiento"};
+const reglasCaja={ordinaria:"Arriendo ordinario",oportuna:"Cancelación oportuna",tardia:"Cancelación tardía",inasistencia:"Inasistencia",liberada:"Sin confirmación: liberar sin cobro",exenta:"Exención por emergencia"};
+const pesosCaja=n=>n==null?"Sin registrar":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(n);
+const totalesCaja={base:"Base objetivo",inicial:"Apertura real",efectivo:"Cobros en efectivo",transferencia:"Cobros por transferencia",gastos:"Gastos en efectivo",entregas:"Entregas y retiros",devolucionEfectivo:"Devuelto en efectivo",devolucionTransferencia:"Devuelto por transferencia",esperado:"Efectivo esperado",conteo:"Efectivo contado",diferencia:"Diferencia",pendiente:"Deuda acumulada al día"};
+function exportarCaja(d){
+  const rows=[["Cuadre de arriendos",d.fecha],...Object.entries(totalesCaja).map(([k,label])=>[label,d.totales[k]]),["Explicación",d.totales.explicacion],[],
+    ["Operación","Fecha de caja","Registro UTC","Responsable","Tipo","Profesional (ID)","Concepto","Importe","Efectivo","Transferencia","Cambio crédito","Cambio por devolver","Criterio","Aviso Bogotá","Referencia reversada","Reversado"]];
+  for(const e of d.movimientos)rows.push([e.id,e.fecha,e.hora,e.actor,tiposCaja[e.tipo],e.userId,e.motivo,e.valor,e.efectivo,e.transferencia,e.credito,e.devolver,e.regla,e.aviso,e.origen,e.anulado?"Sí":"No"]);
+  rows.push([],["Operación","Reserva o cargo","Profesional","Fecha de servicio","Cambio de cargo","Importe aplicado"]);
+  for(const e of d.movimientos)for(const l of e.lineas)rows.push([e.id,l.ref.id,l.ref.userId,l.ref.fecha,l.cargo,l.aplicado]);
+  rows.push([],["Profesional","Saldo a favor","Devolución pendiente"],...d.cuentas.map(c=>[c.userId,c.credito,c.devolver]));
+  rows.push([],["Cargo","Profesional","Fecha","Deuda pendiente"],...d.fichas.filter(f=>f.cargo>f.aplicado).map(f=>[f.id,f.userId,f.fecha,f.cargo-f.aplicado]));
+  const esc=v=>{let s=String(v??"");if(typeof v==="string"&&/^\s*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(esc).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
+  const a=document.createElement("a");a.href=url;a.download="cuadre-arriendos-"+d.fecha+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function CuadreDiario({token,actor,users}){
+  const hoy=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota"}).format(new Date());
+  const clave="psiq_caja_pendiente_"+actor;
+  const [pend,setPend]=useState(()=>{try{return JSON.parse(sessionStorage.getItem(clave)||"null");}catch{return null;}});
+  const [fecha,setFecha]=useState(pend?.asiento.fecha||hoy),[servicio,setServicio]=useState(fecha);
+  const [d,setD]=useState(null),[error,setError]=useState(""),[ciclo,releer]=useState(0),[busy,setBusy]=useState(false);
+  const [f,setF]=useState({tipo:"liquidacion"}),[msg,setMsg]=useState("");
+  const envio=useRef(false),vivo=useRef(true),editor=useRef(null);
+  useEffect(()=>{vivo.current=true;return()=>{vivo.current=false;};},[]);
+  useEffect(()=>{
+    let actual=true;const ac=new AbortController();setD(null);setError("");
+    if(fecha&&servicio)api({action:"getCuadre",fecha,servicio,token},{timeoutMs:READ_TIMEOUT_MS,signal:ac.signal}).then(x=>{
+      if(actual){if(x.ok)setD(x);else setError(x.error);}
+    }).catch(err=>{if(actual)setError(requestErrorMessage(err,"consultar la caja"));});
+    return()=>{actual=false;ac.abort();};
+  },[fecha,servicio,token,ciclo]);
+  const nombre=id=>users.find(u=>u.id===id)?.nombre||id;
+  const set=(k,v)=>setF(prev=>({...prev,[k]:v}));
+  const t=d?.totales||{},tipo=t.inicial===null?"apertura":f.tipo||"liquidacion";
+  const modo=t.conteo!=null?"reverso":tipo;
+  const conPro=!["apertura","conteo","reverso","gasto","entrega"].includes(modo);
+  const conReserva=["liquidacion","prorroga"].includes(modo),reparte=["anticipo","abono","pago","aplicar"].includes(modo);
+  const conMedio=["anticipo","anticipoLibre","abono","pago","paquete","otroIngreso","devolucion"].includes(modo);
+  const necesitaValor=["deuda","creditoInicial","gasto","entrega","conteo","liquidacion"].includes(modo);
+  const uid=f.userId||"",regla=f.regla||"ordinaria",r=d?.reservas.find(r=>r.id===f.reservaId&&r.userId===uid);
+  const ficha=id=>d?.fichas.find(f=>f.id===id),saldo=d?.cuentas.find(c=>c.userId===uid);
+  const idsPro=[...new Set([...users.filter(u=>u.rol==="profesional").map(u=>u.id),...(d?.reservas||[]).map(r=>r.userId),...(d?.fichas||[]).map(f=>f.userId),...(d?.cuentas||[]).map(c=>c.userId)])];
+  const desc=r=>r.concepto||[CONS[r.consultorio],horaFranja(r.franja)+"–"+horaFranja(r.franja+r.duracion/30),r.estado].join(" · ");
+  const calculado=regla==="ordinaria"?Number(f.valor):["inasistencia","tardia"].includes(regla)?Number(f.valor)/2:0;
+  const excedente=Math.max(0,(ficha(r?.id)?.aplicado||0)-calculado);
+  const operable=d&&d.fecha===fecha&&d.servicio===servicio&&(!d.ultimaFecha||fecha>=d.ultimaFecha)&&fecha<=hoy;
+  function guardarPend(x){
+    // No se envía dinero si no podremos recuperar el identificador tras una recarga.
+    if(x)sessionStorage.setItem(clave,JSON.stringify(x));else sessionStorage.removeItem(clave);
+    if(vivo.current)setPend(x);
+  }
+  async function enviar(packet){
+    if(envio.current)return;envio.current=true;setBusy(true);setError("");setMsg("");
+    try{
+      try{guardarPend(packet);}catch{setError("El navegador no permite conservar el comprobante. No se envió el movimiento.");return;}
+      const result=await api({...packet,token,action:"registrarCuadre"});
+      if(result.ok||result.rechazado)guardarPend(null);
+      if(!vivo.current)return;
+      if(result.ok){setMsg("Asiento registrado.");setF({tipo:"liquidacion"});releer(n=>n+1);}
+      else if(!result.rechazado)setError(result.error==="No autorizado"?"La sesión venció. Ingresa de nuevo con la misma cuenta y verifica la operación.":result.error);
+      else {setMsg(result.error||"Movimiento rechazado.");releer(n=>n+1);}
+    }catch{if(vivo.current)setError("No se confirmó el resultado. Verifica la misma operación sin volver a ingresarla.");}
+    finally{envio.current=false;if(vivo.current)setBusy(false);}
+  }
+  function confirmar(ev){
+    ev.preventDefault();if(!operable||pend||envio.current)return;
+    const b={fecha,tipo:modo,motivo:(f.motivo||"").trim()};
+    if(conPro)b.userId=uid;
+    if(conReserva){if(!r)return;b.reservaId=r.id;b.reservaVersion=r.version;b.servicio=servicio;}
+    if(modo==="liquidacion"){b.regla=regla;b.destino=f.destino||"";b.aviso=f.aviso||"";}
+    if(modo==="apertura"){b.base=Number(f.base??t.base);b.inicial=Number(f.inicial);}
+    if(necesitaValor)b.valor=Number(f.valor);
+    if(conMedio){b.efectivo=Number(f.efectivo||0);b.transferencia=Number(f.transferencia||0);}
+    if(reparte)b.reparto=Object.entries(f.reparto||{}).filter(([,v])=>Number(v)>0).map(([id,v])=>({id,importe:Number(v)}));
+    if(modo==="reverso")b.origen=d.ultimo;
+    const detalle=[tiposCaja[modo],fecha,uid&&nombre(uid),conReserva&&desc(r),modo==="liquidacion"&&("Cargo: "+pesosCaja(calculado)),
+      conMedio&&("Efectivo: "+pesosCaja(b.efectivo)+" · Transferencia: "+pesosCaja(b.transferencia)),
+      modo==="apertura"&&("Inicial: "+pesosCaja(b.inicial)),necesitaValor&&pesosCaja(b.valor),modo==="aplicar"&&pesosCaja(b.reparto.reduce((s,l)=>s+l.importe,0)),b.motivo].filter(Boolean).join("\n");
+    if(window.confirm("¿Confirmar este asiento?\n"+detalle))enviar({operationId:createOperationId(),version:d.version,asiento:b});
+  }
+  const numero=(k,titulo,def="",required=true)=><label>{titulo}<input type="number" min="0" step="1" max="99999999999" required={required} value={f[k]??def} onChange={e=>set(k,e.target.value)}/></label>;
+  return <div className="caja">
+    <div className="section-head"><h2>Cobros y cuadre diario</h2><div className="toolbar-actions">
+      <button disabled={busy} onClick={()=>releer(n=>n+1)}>Actualizar cuadre</button><button disabled={!d||busy} onClick={()=>exportarCaja(d)}>Exportar CSV</button>
+    </div></div>
+    <div className="campos"><label>Fecha de caja<input type="date" value={fecha} disabled={busy||!!pend} onChange={e=>{setFecha(e.target.value);setServicio(e.target.value);setF({});setMsg("");}}/></label>
+      <label>Reservas del<input type="date" value={servicio} disabled={busy||!!pend} onChange={e=>{setServicio(e.target.value);setF({});setMsg("");}}/></label></div>
+    {error&&<p role="alert" className="notice notice-danger">{error}</p>}{msg&&<p role="status" className="notice notice-info">{msg}</p>}
+    {pend&&<div className="notice notice-info">Pendiente de confirmación: {tiposCaja[pend.asiento.tipo]} · {pend.asiento.fecha}<button disabled={busy} onClick={()=>enviar(pend)}>Verificar operación</button></div>}
+    {!d&&!error&&<p>Cargando cuadre…</p>}
+    {d&&<><div className="cifras">{Object.entries(totalesCaja).map(([k,label])=><small key={k}>{label}<strong>{pesosCaja(t[k])}</strong></small>)}</div>
+      {t.explicacion&&<p>Explicación del conteo: {t.explicacion}</p>}
+      <section><h3>Arriendos por profesional</h3>{!d.reservas.length&&<p>No hay reservas para esta fecha de servicio.</p>}
+        {idsPro.filter(id=>d.reservas.some(r=>r.userId===id)).sort((a,b)=>nombre(a).localeCompare(nombre(b))).map(id=><details key={id} open><summary>{nombre(id)} · {id}</summary>
+          {d.reservas.filter(r=>r.userId===id).sort((a,b)=>a.franja-b.franja).map(r=><div className="renglon" key={r.id}>{desc(r)} · {ficha(r.id)?.regla?reglasCaja[ficha(r.id).regla]+" · "+pesosCaja(ficha(r.id).cargo):"Sin liquidar"} {ficha(r.id)?.prorroga&&" · Con prórroga"} <button disabled={!operable||busy||!!pend||t.inicial===null||t.conteo!==null} onClick={()=>{setF({tipo:"liquidacion",userId:id,reservaId:r.id,valor:ficha(r.id)?.valor});editor.current?.scrollIntoView();}}>Revisar</button></div>)}</details>)}
+      </section>
+      <section ref={editor}><h3>Registrar movimiento</h3>
+      {!operable?<p>Fecha de consulta. Registra el movimiento en la caja operativa y selecciona la fecha de servicio correspondiente.</p>:
+      <form onSubmit={confirmar}><fieldset disabled={busy||!!pend}><div className="campos">
+        <label>Operación<select aria-label="Operación" value={modo} onChange={e=>setF({tipo:e.target.value,userId:uid})}>{Object.entries(tiposCaja).filter(([k])=>t.inicial===null?k==="apertura":t.conteo!==null?k==="reverso":k!=="apertura").map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+        {conPro&&<label>Profesional<select aria-label="Profesional" required value={uid} onChange={e=>setF({tipo:modo,userId:e.target.value})}><option value="">Seleccionar</option>{idsPro.map(id=><option key={id} value={id}>{nombre(id)} · {id}</option>)}</select></label>}
+        {conReserva&&<label>Reserva<select required value={r?.id||""} onChange={e=>setF({tipo:modo,userId:uid,reservaId:e.target.value,valor:ficha(e.target.value)?.valor})}><option value="">Seleccionar</option>{d.reservas.filter(r=>r.userId===uid).map(r=><option key={r.id} value={r.id}>{desc(r)} · {r.id}</option>)}</select></label>}
+        {modo==="liquidacion"&&<label>Criterio confirmado<select value={regla} onChange={e=>set("regla",e.target.value)}>{Object.entries(reglasCaja).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
+        {modo==="liquidacion"&&["oportuna","tardia"].includes(regla)&&<label>Aviso recibido (Bogotá)<input required type="datetime-local" value={f.aviso||""} onChange={e=>set("aviso",e.target.value)}/></label>}
+        {necesitaValor&&numero("valor",modo==="liquidacion"?"Valor reservado (COP)":modo==="conteo"?"Efectivo contado (COP)":"Importe (COP)")}
+        {modo==="apertura"&&<>{numero("base","Base objetivo (COP)",t.base)}{numero("inicial","Saldo inicial real (COP)")}</>}
+        {conMedio&&<>{numero("efectivo","Efectivo (COP)","",false)}{numero("transferencia","Transferencia (COP)","",false)}</>}
+        {modo==="liquidacion"&&excedente>0&&<label>Excedente {pesosCaja(excedente)}<select required value={f.destino||""} onChange={e=>set("destino",e.target.value)}><option value="">Seleccionar destino</option><option value="credito">Saldo a favor</option><option value="devolver">Devolución pendiente</option></select></label>}
+      </div>
+      {uid&&<small>Saldo a favor: {pesosCaja(saldo?.credito||0)} · Por devolver: {pesosCaja(saldo?.devolver||0)}</small>}
+      {modo==="liquidacion"&&f.valor&&<small>Anticipo del 50 % hasta el día anterior: {pesosCaja(Number(f.valor)/2)}. Saldo al finalizar la jornada. Cargo según criterio: {pesosCaja(calculado)}. Ya aplicado: {pesosCaja(ficha(r?.id)?.aplicado||0)}.</small>}
+      {reparte&&<section><h3>Distribución entre cargos pendientes</h3>{!d.fichas.some(x=>x.userId===uid&&x.cargo>x.aplicado)&&<p>No hay cargos pendientes. Revisa primero la liquidación del arriendo.</p>}
+        <div className="campos">{d.fichas.filter(x=>x.userId===uid&&x.cargo>x.aplicado).map(x=><label key={x.id}>{x.fecha} · {desc(x)} · Pendiente {pesosCaja(x.cargo-x.aplicado)}<input aria-label={"Aplicar a "+x.id} type="number" min="0" step="1" max={x.cargo-x.aplicado} value={f.reparto?.[x.id]||""} onChange={e=>set("reparto",{...f.reparto,[x.id]:e.target.value})}/></label>)}</div></section>}
+      {modo==="conteo"&&f.valor!==undefined&&<p>Diferencia frente al esperado: {pesosCaja(Number(f.valor)-t.esperado)}</p>}
+      {modo==="reverso"&&<p>Asiento a revertir: {tiposCaja[d.movimientos.find(e=>e.id===d.ultimo)?.tipo]} · {d.ultimo}</p>}
+      <label>Concepto o justificación (sin datos de pacientes)<input maxLength="240" value={f.motivo||""} onChange={e=>set("motivo",e.target.value)}/></label>
+      <button type="submit">{busy?"Registrando…":"Confirmar asiento"}</button></fieldset></form>}
+      </section><section><h3>Movimientos del día</h3>{!d.movimientos.length&&<p>No hay asientos registrados.</p>}
+        {d.movimientos.slice().reverse().map(e=><details key={e.id} className="renglon"><summary>{tiposCaja[e.tipo]} · {pesosCaja(e.valor??e.inicial??0)} {e.userId&&" · "+nombre(e.userId)} {e.anulado&&" · Reversado"}</summary>
+          <p>{e.actor} · {new Date(e.hora).toLocaleString("es-CO",{timeZone:"America/Bogota"})} · {e.id}</p>
+          {e.motivo&&<p>{e.motivo}</p>}{e.origen&&<p>Revierte: {e.origen}</p>}
+          {e.regla&&<p>{reglasCaja[e.regla]} · {e.politica}</p>}
+          {e.efectivo!=null&&<p>Efectivo {pesosCaja(e.efectivo)} · Transferencia {pesosCaja(e.transferencia)}</p>}
+          {e.lineas.map(l=><p key={l.ref.id}>{l.ref.fecha} · {l.ref.id} · Cargo {pesosCaja(l.cargo||0)} · Aplicado {pesosCaja(l.aplicado||0)}</p>)}
+        </details>)}</section>
+    </>}
+  </div>;
 }
 ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
 </script>

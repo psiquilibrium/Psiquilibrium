@@ -42,7 +42,7 @@ function fixture() {
   };
   const ctx = vm.createContext({
     Date, console: { log() {} },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => props.get(key) || null, setProperty: (key, value) => props.set(key, value) }) },
     CacheService: { getScriptCache: () => ({ get: key => cache.get(key) || null, put: (key, value) => cache.set(key, value), remove: key => cache.delete(key) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
@@ -80,9 +80,11 @@ function fixture() {
 }
 
 let cases = 0;
+module.exports={fixture};
 function test(name, run) { run(); cases++; console.log(`OK ${name}`); }
 const operationId = () => `op_${crypto.randomUUID()}`;
 
+if(require.main===module){
 test("aperturas, cierres, descansos e intervalos; paridad frontend/backend", () => {
   const { ctx } = fixture();
   const good = [["2026-11-02", 1, 30], ["2026-11-02", 8, 30], ["2026-11-02", 1, 240], ["2026-11-02", 12, 240], ["2026-11-02", 18, 60], ["2026-11-07", 0, 240], ["2026-11-07", 6, 60], ["2026-11-07", 12, 240], ["2026-11-08", 0, 240], ["2026-11-08", 12, 240]];
@@ -283,3 +285,4 @@ test("sabado 07:00, 12:00 y 13:00: limites y permisos autenticos en todas las ac
 });
 
 console.log(`${cases} grupos de pruebas correctos; 805 comparaciones de horario frontend/backend.`);
+}
