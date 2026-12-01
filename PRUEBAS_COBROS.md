@@ -15,10 +15,11 @@ del 29/11 al 01/12/2026 y ninguna apertura o movimiento de caja.
 Zona horaria America/Bogota. Encabezados y valores verificados por API;
 la presentacion nativa de Sheets no se verifico visualmente.
 
-Se subio y desplego solamente el Apps Script nuevo. La prueba de conexion
-devuelve HTTP 403 (Acceso denegado), antes de acceder a los endpoints de la app.
-Pendiente: autorizacion del propietario y, si persiste, revision del permiso
-de acceso del deployment de PRUEBAS. No se considera operativo todavia.
+Se subio y desplego solamente el Apps Script nuevo. Tras la autorizacion del
+propietario, se verificaron login y getCuadre: cuatro reservas ficticias del
+dia y apertura sin registrar. Tambien se verifico la interfaz local en Chrome
+contra este backend real de PRUEBAS, sin registrar movimientos economicos.
+El HTTP 403 inicial quedo resuelto. El entorno esta accesible para el piloto.
 
 ## Paso del propietario
 
@@ -45,8 +46,13 @@ Cuando el propietario autorice, comprobar sin escrituras:
 
 node .pruebas/verificar.cjs
 
-Despues revisar la interfaz local .pruebas/index.html antes de entregar el
-piloto a Valentina. Para probar desde otro equipo o telefono se necesitara
+Interfaz local verificada: .pruebas/index.html. Para abrirla en este Mac:
+
+open /Users/ramirogasca/Desktop/Psiquilibrium/App/.pruebas/index.html
+
+Cuenta operativa ficticia: valentina. Su clave esta en Usuarios!D3 de la hoja
+de pruebas y en .pruebas/accesos.json. No usar credenciales de produccion.
+Para probar desde otro equipo o telefono se necesitara
 publicar UNICAMENTE esta copia en un destino de pruebas separado, no main.
 No enviar este backend a produccion ni mezclar configuraciones de clasp.
 
