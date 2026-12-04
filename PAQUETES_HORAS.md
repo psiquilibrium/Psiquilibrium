@@ -234,6 +234,32 @@ de PRUEBAS a la version 2. Los datos de pruebas y sus reversiones se conservan.
 Produccion no se publico ni se modifico. La conexion nativa intermitente
 sigue pendiente; las pruebas funcionales de paquetes no cambian de resultado.
 
+## Chrome habitual: consulta y recuperacion, 4 de diciembre de 2026
+
+Se abrio la copia local de PRUEBAS en el Chrome habitual, sin modificar
+reservas, pagos ni horas. Tras recargar, recupero la sesion ficticia y la
+agenda: carga inicial 4.694 s (peticion 4.693 s, servidor 2.985 s), segun
+las mediciones visibles de la app. No se considera una prueba de login
+limpio: se recupero una sesion existente; un intento previo tuvo entrada
+automatizada incorrecta y se descarta como evidencia de conexion.
+
+La primera consulta de Cobros fallo por timeout a los 20.004 s. La app
+mostro el aviso y mantuvo disponible Actualizar cuadre. Un unico reintento
+manual recupero los datos sin cerrar la app. No se midio el tiempo exacto
+del segundo intento ni se repitieron escrituras.
+
+En Paquetes, Profesional ficticio 1 muestra el inicial agotado (0 de 30
+minutos, vence 2027-01-31), el comprado con 4 h 30 min de 5 h iniciales
+(vence 2027-02-15), y el historial con compras, consumos y reversiones.
+Cobros conserva efectivo esperado 100.000, transferencias 200.000 y deuda
+0, todos ficticios. La vigencia predeterminada continua sin configurar.
+
+Conclusion: se verificaron consulta de paquetes y recuperacion manual en
+Chrome habitual; tambien se reprodujo alli la intermitencia. No se ha
+verificado otra red, un login limpio, ni dispositivos fisicos moviles.
+Los errores de manifest por abrir mediante file:// no se interpretan como
+fallos del backend. No se cambio codigo funcional ni se publico produccion.
+
 ## Publicacion y reversion posteriores
 
 Con aprobacion y respaldo previo, verificar la version anterior con
