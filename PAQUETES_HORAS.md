@@ -173,11 +173,32 @@ Los casos funcionales remotos anteriores si terminaron y las pruebas visuales
 locales en escritorio/movil siguen aprobadas. No confundir ambos resultados.
 
 Para investigar la intermitencia, clasp logs no pudo consultar registros sin
-un proyecto GCP asociado. No se configuro uno. La cuenta abierta en Chrome
-mostro Acceso denegado al editor del proyecto de pruebas; el cambio de cuenta
-fue bloqueado por la revision de seguridad y no se intento otra via. Hace
-falta autorizacion del usuario para la cuenta correcta y leer Ejecuciones.
+un proyecto GCP asociado. No se configuro uno. Inicialmente la cuenta abierta
+en Chrome no tenia acceso; no se cambio de cuenta sin autorizacion.
+
+Tras la indicacion del usuario de usar Psiquilibrium, se consulto el editor
+del proyecto de PRUEBAS desde ese perfil, ya autenticado. No se cambiaron
+permisos, contrasenas, cuentas ni configuracion. Se leyo Ejecuciones, version 2:
+
+- 4 dic 2026, 08:04:59: doGet, Error, 0 s.
+- 4 dic 2026, 08:04:55: doGet, Completada, 2.471 s.
+- 08:02:50, 08:02:15 y 08:01:40: doGet, Error, 0 s.
+- 07:55:50: doPost, Error, 0 s; tambien hay doPost completadas en 1-3 s,
+  algunas de 4-10 s, y otros fallos de 0 s durante las pruebas.
+
+El menu tiene Registros de Cloud y Errores en Cloud deshabilitados. La
+configuracion local ya usa exceptionLogging STACKDRIVER; no se habilitaron
+servicios ni se vinculo un proyecto nuevo. El listado permite confirmar
+fallos registrados, pero no muestra el mensaje interno de esas entradas.
+La duracion 0 s por si sola no demuestra que el codigo nunca se inicio ni
+identifica la causa. Tampoco permite atribuir el problema a Paquetes o a
+lecturas lentas de Sheets. Una ejecucion Completada no sustituye las
+comprobaciones funcionales del libro realizadas anteriormente.
+
 No se publico Paquetes ni se recomienda dar por resuelta esa intermitencia.
+Siguiente diagnostico propuesto: respuesta minima temporal solo en PRUEBAS,
+sin leer/escribir hojas, para comparar inicio de ejecucion y consultas reales.
+Requiere actualizar ese despliegue de pruebas, no produccion. Aun no se hizo.
 
 ## Publicacion y reversion posteriores
 
