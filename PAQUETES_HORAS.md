@@ -196,9 +196,43 @@ lecturas lentas de Sheets. Una ejecucion Completada no sustituye las
 comprobaciones funcionales del libro realizadas anteriormente.
 
 No se publico Paquetes ni se recomienda dar por resuelta esa intermitencia.
-Siguiente diagnostico propuesto: respuesta minima temporal solo en PRUEBAS,
-sin leer/escribir hojas, para comparar inicio de ejecucion y consultas reales.
-Requiere actualizar ese despliegue de pruebas, no produccion. Aun no se hizo.
+## Medicion temporal sin hojas: 4 de diciembre de 2026
+
+Con autorizacion explicita se publico solo en PRUEBAS una version 3 temporal
+con pingPruebas: devuelve marca de prueba, nonce publico y tiempo del servidor.
+Va antes del login y no accede a hojas, propiedades, cache ni bloqueos.
+Se verifico localmente GET/POST con esos servicios prohibidos mediante proxies.
+No se modificaron el Codigo.js de produccion, SCRIPT_URL ni permisos.
+
+Resultados entre 11:43 y 11:44 America/Bogota (muestra pequena de diagnostico):
+
+| Peticion | Respuestas | Tiempo total de las respuestas correctas | Tiempo en Apps Script |
+| --- | --- | --- | --- |
+| Ping, curl HTTP/1.1 | 4 de 6 | 1.4-2.2 s | 0-4 ms |
+| Ping, Chrome sin sesion ni interceptacion | 3 de 4 | 1.0-2.1 s | 0-1 ms |
+| Login ficticio POST | 1 de 1 | 3.6 s | 1.591 s |
+| Agenda de semana, GET/POST | 2 de 3 | 1.5-3.2 s | 105 ms y 1.470 s |
+
+Los fallos de curl vencieron a los 12 s sin recibir cabeceras de la primera
+respuesta; el fallo de Chrome vencio tambien a los 12 s. Fallaron tanto
+GET como POST de la sonda al combinar ambas pruebas. No se puede atribuir
+el problema solamente a HTTP/2: curl estaba forzado a HTTP/1.1.
+
+Conclusion acotada: la intermitencia puede reproducirse en una solicitud
+que no lee Sheets ni valida usuarios. No requiere consultar reservas,
+paquetes, auditoria o grandes rangos. Esto no identifica la causa exacta
+entre cliente, red, entrada de Apps Script o plataforma, ni demuestra una
+averia general de Google. Tampoco prueba que todos los usuarios fallen.
+No se estima una tasa de fallo real a partir de estas diez sondas.
+
+No se corrigio el problema aumentando timeouts, reescribiendo consultas ni
+repitiendo cobros. Se guardaron solo metodo, timestamps, estado HTTP,
+tiempos y resultado; no tokens, contrasenas, URLs firmadas ni datos clinicos.
+La fuente archivada de la sonda y resultados JSON permanecen en .pruebas,
+excluidos de Git/clasp. Una vez medida se restauro el codigo y el despliegue
+de PRUEBAS a la version 2. Los datos de pruebas y sus reversiones se conservan.
+Produccion no se publico ni se modifico. La conexion nativa intermitente
+sigue pendiente; las pruebas funcionales de paquetes no cambian de resultado.
 
 ## Publicacion y reversion posteriores
 
