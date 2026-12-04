@@ -124,6 +124,61 @@ prueba contra el despliegue remoto de Apps Script.
 
 No se ha publicado. SCRIPT_URL y .clasp.json de produccion no cambian.
 
+## Piloto remoto completado: 4 de diciembre de 2026
+
+Se ejecutaron las operaciones contra el deployment @2 de PRUEBAS, en la hoja
+aislada, con la cuenta ficticia valentina. No se importaron saldos de Excel
+ni se escribio en produccion. Se conservaron los cierres anteriores.
+
+- Apertura ficticia 100000 y dos reservas nuevas identificadas como PRUEBA
+  AUTOMATICA: una de 60 minutos y otra de 30 para Profesional ficticio 1.
+- Saldo inicial ficticio validado: 30 minutos, sin ingreso. Vencimiento
+  personalizado 2027-01-31; configurar luego 45 dias no lo modifico.
+- Caso A: consumo de 30 minutos, cargo pendiente de 50000 por otros 30,
+  sin ingreso. Repeticion identica sin doble descuento. Reversion devuelve
+  los minutos y quita ese cargo.
+- Caso B: compra de cinco horas por 200000 ficticios en transferencia.
+  Repetir la solicitud devuelve el mismo paquete y no repite el ingreso.
+  Uso de 30 minutos del saldo inicial y 30 del nuevo: quedan 270 minutos,
+  con cero deuda de la reserva.
+- Tardia de media hora: consumo de 15 minutos, sin penalidad monetaria.
+  Reversion devuelve los 15. Otra solicitud con version anterior se rechaza.
+- Un paquete vencido de control no pudo consumirse; su alta fue revertida.
+- La configuracion de vigencia se restauro al valor previo (sin configurar).
+- Actividad contiene un solo evento por las operaciones comprobadas pese
+  a reintentos. Profesional y otro asistente no pueden consultar la caja.
+- Cierres de 2026-12-01 y 2026-12-02 releidos: efectivo contado/esperado
+  100000 y 150000 respectivamente; transferencias 90000 y 250000, sin
+  diferencias ni paquetes aparecidos retrospectivamente.
+
+Resultado de caja del 4 de diciembre: esperado 100000, transferencias 200000,
+deuda 0; sin conteo final, para permitir revisar los registros de prueba.
+El saldo inicial esta agotado y el paquete comprado tiene 4 h 30 min.
+Los registros de prueba y sus reversiones se mantienen; no se borraron filas.
+
+Se observaron tiempos de espera desde las herramientas de automatizacion.
+Dos logins medidos respondieron en 2.1-2.9 s (0.43 s dentro de Apps Script)
+y dos consultas de caja en 3.3-3.6 s. Una comparacion puntual HTTP/1.1
+respondio, mientras HTTP/2 agoto 15 s; tambien hubo esperas posteriores
+con HTTP/1.1. No es una causa raiz demostrada ni una correccion de la app.
+Se completo usando conexiones separadas y reintentos con la misma solicitud
+e operationId persistido antes de escribir. Las consultas son reintentables;
+ninguna escritura se repitio sin esa proteccion. No se cambio SCRIPT_URL,
+el servidor, permisos ni la configuracion de red del usuario.
+
+Limitacion separada: la comprobacion visual directa contra Google no quedo
+aprobada. Chrome automatizado mostro tiempos de espera en login/getAgenda,
+antes de abrir Paquetes; se conservaron capturas y se probaron los reintentos.
+Los casos funcionales remotos anteriores si terminaron y las pruebas visuales
+locales en escritorio/movil siguen aprobadas. No confundir ambos resultados.
+
+Para investigar la intermitencia, clasp logs no pudo consultar registros sin
+un proyecto GCP asociado. No se configuro uno. La cuenta abierta en Chrome
+mostro Acceso denegado al editor del proyecto de pruebas; el cambio de cuenta
+fue bloqueado por la revision de seguridad y no se intento otra via. Hace
+falta autorizacion del usuario para la cuenta correcta y leer Ejecuciones.
+No se publico Paquetes ni se recomienda dar por resuelta esa intermitencia.
+
 ## Publicacion y reversion posteriores
 
 Con aprobacion y respaldo previo, verificar la version anterior con
