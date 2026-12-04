@@ -154,6 +154,13 @@ button:disabled{opacity:0.5;cursor:default;}
 .caja-movimiento>summary strong{font-size:13px;}
 .caja-movimiento>summary small{color:var(--muted);margin-top:4px;line-height:1.4;}
 .caja-movimiento p{font-size:12px;overflow-wrap:anywhere;margin-bottom:8px;line-height:1.5;}
+.caja .paquete-reparto{border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:14px 0;margin:14px 0;}
+.caja .paquete-reparto label{margin-bottom:10px;}
+.caja .paquete-reparto input[type=checkbox],.caja input[type=checkbox]{width:auto;min-height:auto;margin-right:8px;}
+.caja .paquete-lista{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:16px 0;}
+.caja .paquete-item{border:1px solid var(--border);border-radius:6px;background:white;padding:14px;min-width:0;overflow-wrap:anywhere;}
+.caja .paquete-item strong{display:block;font-size:18px;margin-bottom:6px;}
+.caja .paquete-item small{line-height:1.5;color:var(--muted);}
 .floating-notice{position:fixed;z-index:999;padding:10px 14px;border-radius:10px;font-size:13px;border:1px solid var(--border);box-shadow:0 8px 24px rgba(27,58,107,0.14);display:flex;gap:10px;align-items:center;}
 .toast-notice{top:16px;right:16px;}
 .clipboard-notice{top:16px;left:50%;transform:translateX(-50%);}
@@ -2367,9 +2374,12 @@ function App(){
     </div>
   );
 }
-const tiposCaja={apertura:"Apertura de caja",liquidacion:"Liquidación de reserva",prorroga:"Prórroga hasta las 15:00",anticipo:"Anticipo",anticipoLibre:"Anticipo sin asignar",abono:"Abono",pago:"Pago completo",deuda:"Deuda sin reserva",creditoInicial:"Saldo a favor de apertura",aplicar:"Aplicar saldo a favor",devolucion:"Devolución realizada",paquete:"Compra de paquete",otroIngreso:"Otro cobro de arriendo",gasto:"Gasto en efectivo",entrega:"Entrega o retiro de efectivo",conteo:"Conteo final",reverso:"Revertir último movimiento"};
+const tiposCaja={paqueteAlta:"Alta de horas sin ingreso",paqueteConfig:"Vigencia predeterminada de paquetes",apertura:"Apertura de caja",liquidacion:"Liquidación de reserva",prorroga:"Prórroga hasta las 15:00",anticipo:"Anticipo",anticipoLibre:"Anticipo sin asignar",abono:"Abono",pago:"Pago completo",deuda:"Deuda sin reserva",creditoInicial:"Saldo a favor de apertura",aplicar:"Aplicar saldo a favor",devolucion:"Devolución realizada",paquete:"Compra de paquete",otroIngreso:"Otro cobro de arriendo",gasto:"Gasto en efectivo",entrega:"Entrega o retiro de efectivo",conteo:"Conteo final",reverso:"Revertir último movimiento"};
 const accionesCaja={apertura:"Abrir caja",liquidacion:"Confirmar liquidación",prorroga:"Registrar prórroga",anticipo:"Registrar anticipo",anticipoLibre:"Registrar anticipo",abono:"Registrar abono",pago:"Registrar pago",deuda:"Registrar deuda",creditoInicial:"Registrar saldo a favor",aplicar:"Aplicar saldo a favor",devolucion:"Registrar devolución",paquete:"Registrar cobro de paquete",otroIngreso:"Registrar cobro",gasto:"Registrar gasto",entrega:"Registrar entrega",conteo:"Confirmar conteo",reverso:"Revertir movimiento"};
 const reglasCaja={ordinaria:"Arriendo ordinario",oportuna:"Cancelación oportuna",tardia:"Cancelación tardía",inasistencia:"Inasistencia",liberada:"Sin confirmación: liberar sin cobro",exenta:"Exención por emergencia"};
+Object.assign(accionesCaja,{paqueteAlta:"Registrar horas",paqueteConfig:"Guardar vigencia"});
+const tiempoCaja=n=>`${Math.floor(n/60)} h ${n%60} min`;
+const fechaVenceCaja=(inicio,dias)=>dias?new Date(Date.parse(inicio+"T12:00:00Z")+dias*86400000).toISOString().slice(0,10):"";
 const pesosCaja=n=>n==null?"Sin registrar":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(n);
 const totalesCaja={base:"Base objetivo",inicial:"Apertura real",efectivo:"Cobros en efectivo",transferencia:"Cobros por transferencia",gastos:"Gastos en efectivo",entregas:"Entregas y retiros",devolucionEfectivo:"Devuelto en efectivo",devolucionTransferencia:"Devuelto por transferencia",esperado:"Efectivo esperado",conteo:"Efectivo contado",diferencia:"Diferencia",pendiente:"Deuda acumulada al día"};
 function textoActividad(ev){
@@ -2387,6 +2397,7 @@ const gruposCaja=[
   ["Caja",["apertura","gasto","entrega","conteo"]],
   ["Correcciones",["reverso"]]
 ];
+gruposCaja.splice(2,0,["Paquetes",["paqueteAlta","paqueteConfig"]]);
 function exportarCaja(d){
   const rows=[["Cuadre de arriendos",d.fecha],...Object.entries(totalesCaja).map(([k,label])=>[label,d.totales[k]]),["Explicación",d.totales.explicacion],[],
     ["Operación","Fecha de caja","Registro UTC","Responsable","Tipo","Profesional (ID)","Concepto","Importe","Efectivo","Transferencia","Cambio crédito","Cambio por devolver","Criterio","Aviso Bogotá","Referencia reversada","Reversado"]];
@@ -2395,6 +2406,9 @@ function exportarCaja(d){
   for(const e of d.movimientos)for(const l of e.lineas)rows.push([e.id,l.ref.id,l.ref.userId,l.ref.fecha,l.cargo,l.aplicado]);
   rows.push([],["Profesional","Saldo a favor","Devolución pendiente"],...d.cuentas.map(c=>[c.userId,c.credito,c.devolver]));
   rows.push([],["Cargo","Profesional","Fecha","Deuda pendiente"],...d.fichas.filter(f=>f.cargo>f.aplicado).map(f=>[f.id,f.userId,f.fecha,f.cargo-f.aplicado]));
+  rows.push([],["Paquete","Profesional","Minutos iniciales","Saldo minutos","Inicio","Vencimiento","Compra"],...(d.paquetes||[]).map(p=>[p.id,p.userId,p.minutos,p.saldo,p.inicio,p.vencimiento,p.compra]));
+  rows.push([],["Operación","Paquete","Reserva","Fecha de servicio","Minutos consumidos (negativo: restitución)"]);
+  for(const e of d.movimientos)for(const u of e.cambiosPaquete||[])rows.push([e.id,u.paqueteId,u.reservaId,u.fechaServicio,u.minutos]);
   const esc=v=>{let s=String(v??"");if(typeof v==="string"&&/^\s*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
   const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(esc).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download="cuadre-arriendos-"+d.fecha+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -2403,10 +2417,11 @@ function CuadreDiario({token,actor,users}){
   const hoy=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota"}).format(new Date());
   const clave="psiq_caja_pendiente_"+actor;
   const [pend,setPend]=useState(()=>{try{return JSON.parse(sessionStorage.getItem(clave)||"null");}catch{return null;}});
-  const [fecha,setFecha]=useState(pend?.asiento.fecha||hoy),[servicio,setServicio]=useState(fecha);
+  const [fecha,setFecha]=useState(pend?.asiento.fecha||hoy),[servicio,setServicio]=useState(pend?.retorno?.servicio||pend?.asiento.servicio||fecha);
   const [d,setD]=useState(null),[error,setError]=useState(""),[ciclo,releer]=useState(0),[busy,setBusy]=useState(false);
   const [f,setF]=useState({tipo:"liquidacion"}),[msg,setMsg]=useState("");
   const [panel,setPanel]=useState(null);
+  const [proPaquete,setProPaquete]=useState(""),[retorno,setRetorno]=useState(null);
   const envio=useRef(false),vivo=useRef(true),editor=useRef(null);
   useEffect(()=>{vivo.current=true;return()=>{vivo.current=false;};},[]);
   useEffect(()=>{
@@ -2420,7 +2435,7 @@ function CuadreDiario({token,actor,users}){
   const set=(k,v)=>setF(prev=>({...prev,[k]:v}));
   const t=d?.totales||{},tipo=t.inicial===null?"apertura":f.tipo||"liquidacion";
   const modo=t.conteo!=null?"reverso":tipo;
-  const conPro=!["apertura","conteo","reverso","gasto","entrega"].includes(modo);
+  const conPro=!["apertura","conteo","reverso","gasto","entrega","paqueteConfig"].includes(modo);
   const conReserva=["liquidacion","prorroga"].includes(modo),reparte=["anticipo","abono","pago","aplicar"].includes(modo);
   const conMedio=["anticipo","anticipoLibre","abono","pago","paquete","otroIngreso","devolucion"].includes(modo);
   const necesitaValor=["deuda","creditoInicial","gasto","entrega","conteo","liquidacion"].includes(modo);
@@ -2428,12 +2443,21 @@ function CuadreDiario({token,actor,users}){
   const ficha=id=>d?.fichas.find(f=>f.id===id),saldo=d?.cuentas.find(c=>c.userId===uid);
   const idsPro=[...new Set([...users.filter(u=>u.rol==="profesional").map(u=>u.id),...(d?.reservas||[]).map(r=>r.userId),...(d?.fichas||[]).map(f=>f.userId),...(d?.cuentas||[]).map(c=>c.userId)])];
   const desc=r=>r.concepto||[CONS[r.consultorio],horaFranja(r.franja)+"–"+horaFranja(r.franja+r.duracion/30),r.estado].join(" · ");
-  const calculado=regla==="ordinaria"?Number(f.valor):["inasistencia","tardia"].includes(regla)?Number(f.valor)/2:0;
+  const minutosObjetivo=r?(regla==="ordinaria"?r.duracion:["inasistencia","tardia"].includes(regla)?r.duracion/2:0):0;
+  const prevUso=ficha(r?.id)?.usosPaquete||[];
+  const paquetesDisponibles=(d?.paquetes||[]).filter(p=>p.userId===uid&&r&&p.inicio<=r.fecha&&p.vencimiento>=r.fecha)
+    .map(p=>({...p,disponible:p.saldo+(prevUso.find(u=>u.paqueteId===p.id)?.minutos||0)})).filter(p=>p.disponible>0).sort((a,b)=>a.vencimiento.localeCompare(b.vencimiento)||a.id.localeCompare(b.id));
+  const cubierto=f.usarPaquete?Object.values(f.uso||{}).reduce((s,n)=>s+Number(n||0),0):0;
+  const minutosSinCubrir=Math.max(0,minutosObjetivo-cubierto);
+  const cargoCompleto=regla==="ordinaria"?Number(f.valor):["inasistencia","tardia"].includes(regla)?Number(f.valor)/2:0;
+  const calculado=f.usarPaquete&&cubierto?(minutosSinCubrir?Number(f.cargoDinero||0):0):cargoCompleto;
+  const altaPaquete=["paquete","paqueteAlta"].includes(modo);
+  const inicioPaquete=f.inicioPaquete||fecha,vencimientoPaquete=f.vencimientoPaquete??fechaVenceCaja(inicioPaquete,d?.vigenciaDias);
   const excedente=Math.max(0,(ficha(r?.id)?.aplicado||0)-calculado);
   const operable=d&&d.fecha===fecha&&d.servicio===servicio&&(!d.ultimaFecha||fecha>=d.ultimaFecha)&&fecha<=hoy;
   const panelVisible=panel||(t.inicial===null?"registrar":"arriendos");
   const estadoCaja=!operable?"Solo consulta":t.inicial===null?"Sin apertura":t.conteo==null?"Caja abierta":t.diferencia?"Diferencia por revisar":"Conteo confirmado";
-  const abrirMovimiento=(tipo,extra={})=>{setF({tipo,...extra});setPanel("registrar");requestAnimationFrame(()=>editor.current?.scrollIntoView({block:"start",behavior:"auto"}));};
+  const abrirMovimiento=(tipo,extra={})=>{setRetorno(null);setF({tipo,...extra});setPanel("registrar");requestAnimationFrame(()=>editor.current?.scrollIntoView({block:"start",behavior:"auto"}));};
   function guardarPend(x){
     // No se envía dinero si no podremos recuperar el identificador tras una recarga.
     if(x)sessionStorage.setItem(clave,JSON.stringify(x));else sessionStorage.removeItem(clave);
@@ -2446,18 +2470,36 @@ function CuadreDiario({token,actor,users}){
       const result=await api({...packet,token,action:"registrarCuadre"});
       if(result.ok||result.rechazado)guardarPend(null);
       if(!vivo.current)return;
-      if(result.ok){setMsg("Movimiento registrado.");setF({tipo:"liquidacion"});releer(n=>n+1);}
+      if(result.ok){
+        setMsg("Movimiento registrado.");
+        if(packet.retorno){
+          const draft=packet.retorno.form,uso={...draft.uso};
+          const pendiente=Math.max(0,packet.retorno.objetivo-Object.values(uso).reduce((s,n)=>s+Number(n||0),0));
+          if(result.paqueteId)uso[result.paqueteId]=Math.min(pendiente,packet.asiento.paquete.minutos);
+          setF({...draft,uso,usarPaquete:true});setServicio(packet.retorno.servicio);setPanel("registrar");setRetorno(null);
+          setMsg("Paquete registrado. Revisa el reparto y confirma la liquidación; aún no se han consumido horas.");
+        }else {setF({tipo:"liquidacion"});if(packet.asiento.tipo==="paqueteAlta"||packet.asiento.tipo==="paqueteConfig"||packet.asiento.tipo==="paquete"){setPanel("paquetes");if(packet.asiento.userId)setProPaquete(packet.asiento.userId);}}
+        releer(n=>n+1);
+      }
       else if(!result.rechazado)setError(result.error==="No autorizado"?"La sesión venció. Ingresa de nuevo con la misma cuenta y verifica la operación.":result.error);
-      else {setMsg(result.error||"Movimiento rechazado.");releer(n=>n+1);}
+      else {setMsg("No se registró el movimiento: "+(result.error||"Revisa los datos."));releer(n=>n+1);}
     }catch{if(vivo.current)setError("No se confirmó el resultado. Verifica la misma operación sin volver a ingresarla.");}
     finally{envio.current=false;if(vivo.current)setBusy(false);}
   }
   function confirmar(ev){
     ev.preventDefault();if(!operable||pend||envio.current)return;
+    if((altaPaquete||modo==="paqueteConfig"||f.usarPaquete||prevUso.length)&&d.paquetesVersion!==1){setError("Paquetes requiere actualizar el servidor. No se envió el movimiento; consulta con administración.");return;}
     const b={fecha,tipo:modo,motivo:(f.motivo||"").trim()};
     if(conPro)b.userId=uid;
-    if(conReserva){if(!r)return;b.reservaId=r.id;b.reservaVersion=r.version;b.servicio=servicio;}
+    if(conReserva){if(!r)return;b.reservaId=r.id;b.reservaVersion=f.reservaVersion||r.version;b.servicio=servicio;}
     if(modo==="liquidacion"){b.regla=regla;b.destino=f.destino||"";b.aviso=f.aviso||"";}
+    if(modo==="liquidacion"&&(f.usarPaquete||prevUso.length)){
+      b.usosPaquete=f.usarPaquete?Object.entries(f.uso||{}).filter(([,n])=>Number(n)>0).map(([paqueteId,n])=>({paqueteId,minutos:Number(n)})):[];
+      b.cargoDinero=calculado;
+    }
+    if(altaPaquete){b.paquete={minutos:Number(f.horasPaquete||0)*60+Number(f.minutosPaquete||0),inicio:inicioPaquete,vencimiento:vencimientoPaquete};}
+    if(modo==="paqueteAlta"){b.compraId=f.compraId||"";b.saldoInicial=f.altaOrigen!=="pago"&&f.validado===true;}
+    if(modo==="paqueteConfig"){const dias=f.dias??d.vigenciaDias??"";b.dias=dias===""?null:Number(dias);}
     if(modo==="apertura"){b.base=Number(f.base??t.base);b.inicial=Number(f.inicial);}
     if(necesitaValor)b.valor=Number(f.valor);
     if(conMedio){b.efectivo=Number(f.efectivo||0);b.transferencia=Number(f.transferencia||0);}
@@ -2465,8 +2507,11 @@ function CuadreDiario({token,actor,users}){
     if(modo==="reverso")b.origen=d.ultimo;
     const detalle=[tiposCaja[modo],fecha,uid&&nombre(uid),conReserva&&desc(r),modo==="liquidacion"&&("Cargo: "+pesosCaja(calculado)),
       conMedio&&("Efectivo: "+pesosCaja(b.efectivo)+" · Transferencia: "+pesosCaja(b.transferencia)),
-      modo==="apertura"&&("Inicial: "+pesosCaja(b.inicial)),necesitaValor&&pesosCaja(b.valor),modo==="aplicar"&&pesosCaja(b.reparto.reduce((s,l)=>s+l.importe,0)),b.motivo].filter(Boolean).join("\n");
-    if(window.confirm("¿Confirmar este movimiento?\n"+detalle))enviar({operationId:createOperationId(),version:d.version,asiento:b});
+      modo==="apertura"&&("Inicial: "+pesosCaja(b.inicial)),altaPaquete&&(`${tiempoCaja(b.paquete.minutos)} · Vence ${vencimientoPaquete}`),
+      modo==="paqueteAlta"&&"Sin nuevo ingreso",modo==="paqueteConfig"&&("Vigencia: "+(b.dias?b.dias+" días":"Sin configurar")),
+      modo==="liquidacion"&&f.usarPaquete&&[...b.usosPaquete.map(u=>`${u.paqueteId}: usar ${tiempoCaja(u.minutos)} · quedan ${tiempoCaja((paquetesDisponibles.find(p=>p.id===u.paqueteId)?.disponible||0)-u.minutos)}`),`Por cobrar en dinero: ${pesosCaja(calculado)} · ${tiempoCaja(minutosSinCubrir)}`].join("\n"),
+      necesitaValor&&pesosCaja(b.valor),modo==="aplicar"&&pesosCaja(b.reparto.reduce((s,l)=>s+l.importe,0)),b.motivo].filter(Boolean).join("\n");
+    if(window.confirm("¿Confirmar este movimiento?\n"+detalle))enviar({operationId:createOperationId(),version:d.version,asiento:b,...(retorno?{retorno}:{})});
   }
   const numero=(k,titulo,def="",required=true)=><label>{titulo}<input type="number" min="0" step="1" max="99999999999" required={required} value={f[k]??def} onChange={e=>set(k,e.target.value)}/></label>;
   return <div className="caja">
@@ -2474,9 +2519,9 @@ function CuadreDiario({token,actor,users}){
       <button disabled={busy} onClick={()=>releer(n=>n+1)}>Actualizar cuadre</button><button disabled={!d||busy} onClick={()=>exportarCaja(d)}>Exportar CSV</button>
       {d&&operable&&<button className="caja-boton-principal" disabled={busy||!!pend} onClick={()=>abrirMovimiento(t.inicial===null?"apertura":t.conteo!=null?"reverso":"abono")}>{t.inicial===null?"Abrir caja":t.conteo!=null?"Revisar conteo":"Nuevo movimiento"}</button>}
     </div></div>
-    <div className="caja-fechas"><label>Fecha de caja<input type="date" value={fecha} disabled={busy||!!pend} onChange={e=>{setFecha(e.target.value);setServicio(e.target.value);setF({});setPanel(null);setMsg("");}}/></label>
-      <label>Reservas del<input type="date" value={servicio} disabled={busy||!!pend} onChange={e=>{setServicio(e.target.value);setF({});setMsg("");}}/></label></div>
-    {error&&<p role="alert" className="notice notice-danger">{error}</p>}{msg&&<p role="status" className="notice notice-info">{msg}</p>}
+    <div className="caja-fechas"><label>Fecha de caja<input type="date" value={fecha} disabled={busy||!!pend||!!retorno} onChange={e=>{setFecha(e.target.value);setServicio(e.target.value);setF({});setPanel(null);setMsg("");}}/></label>
+      <label>Reservas del<input type="date" value={servicio} disabled={busy||!!pend||!!retorno} onChange={e=>{setServicio(e.target.value);setF({});setMsg("");}}/></label></div>
+    {error&&<p role="alert" className="notice notice-danger">{error}</p>}{msg&&<p role={msg.startsWith("No se registró")?"alert":"status"} className={"notice "+(msg.startsWith("No se registró")?"notice-danger":"notice-info")}>{msg}</p>}
     {pend&&<div className="notice notice-info">Pendiente de confirmación: {tiposCaja[pend.asiento.tipo]} · {pend.asiento.fecha}<button disabled={busy} onClick={()=>enviar(pend)}>Verificar operación</button></div>}
     {!d&&!error&&<p>Cargando cuadre…</p>}
     {d&&<><div className="caja-resumen" aria-label="Resumen de caja">
@@ -2488,10 +2533,10 @@ function CuadreDiario({token,actor,users}){
       <details className="caja-desglose"><summary>Desglose de caja y medios de pago</summary><div className="cifras">{Object.entries(totalesCaja).filter(([k])=>!["esperado","transferencia","pendiente","diferencia"].includes(k)).map(([k,label])=><small key={k}>{label}<strong>{pesosCaja(t[k])}</strong></small>)}</div>
       {t.explicacion&&<p>Explicación del conteo: {t.explicacion}</p>}</details>
       {t.diferencia!==0&&t.explicacion&&<p role="status" className="notice notice-info">Explicación del conteo: {t.explicacion}</p>}
-      <div className="caja-pestanas" role="tablist" aria-label="Tareas de caja">{[["arriendos","Arriendos"],["registrar","Registrar"],["movimientos","Movimientos"]].map(([id,label],i)=><button key={id} id={"caja-tab-"+id} role="tab" aria-selected={panelVisible===id} aria-controls={"caja-panel-"+id} tabIndex={panelVisible===id?0:-1} disabled={busy} onClick={()=>setPanel(id)} onKeyDown={e=>{
+      <div className="caja-pestanas" role="tablist" aria-label="Tareas de caja">{[["arriendos","Arriendos"],["registrar","Registrar"],["movimientos","Movimientos"],["paquetes","Paquetes"]].map(([id,label],i)=><button key={id} id={"caja-tab-"+id} role="tab" aria-selected={panelVisible===id} aria-controls={"caja-panel-"+id} tabIndex={panelVisible===id?0:-1} disabled={busy} onClick={()=>setPanel(id)} onKeyDown={e=>{
         if(!["ArrowRight","ArrowLeft","Home","End"].includes(e.key))return;
-        e.preventDefault();const tabs=["arriendos","registrar","movimientos"];
-        const next=e.key==="Home"?0:e.key==="End"?2:(i+(e.key==="ArrowRight"?1:2))%3;
+        e.preventDefault();const tabs=["arriendos","registrar","movimientos","paquetes"];
+        const next=e.key==="Home"?0:e.key==="End"?3:(i+(e.key==="ArrowRight"?1:3))%4;
         setPanel(tabs[next]);document.getElementById("caja-tab-"+tabs[next])?.focus();
       }}>{label}{id==="arriendos"?` (${d.reservas.length})`:id==="movimientos"?` (${d.movimientos.length})`:""}</button>)}</div>
       <section className="caja-panel" id="caja-panel-arriendos" role="tabpanel" aria-labelledby="caja-tab-arriendos" hidden={panelVisible!=="arriendos"}><h3>Arriendos por profesional</h3>{!d.reservas.length&&<div className="caja-vacio"><strong>Sin reservas para esta fecha</strong>{servicio.split("-").reverse().join("/")}</div>}
@@ -2499,37 +2544,81 @@ function CuadreDiario({token,actor,users}){
           {d.reservas.filter(r=>r.userId===id).sort((a,b)=>a.franja-b.franja).map(r=>{const fc=ficha(r.id);return <div className="caja-reserva" key={r.id}>
             <div><strong>{horaFranja(r.franja)}–{horaFranja(r.franja+r.duracion/30)} · {CONS[r.consultorio]}</strong><small>{r.estado}{fc?.prorroga?" · Con prórroga":""}</small><span className={!fc?.regla?"caja-pendiente":"status-chip chip-muted"}>{fc?.regla?reglasCaja[fc.regla]:"Sin liquidar"}</span></div>
             <div className="caja-reserva-valor">{fc?.regla?<><strong>{pesosCaja(fc.cargo)}</strong><small>Aplicado {pesosCaja(fc.aplicado)} · Pendiente {pesosCaja(fc.cargo-fc.aplicado)}</small></>:<small>Valor por confirmar</small>}</div>
-            <button disabled={!operable||busy||!!pend||t.inicial===null||t.conteo!==null} onClick={()=>abrirMovimiento("liquidacion",{userId:id,reservaId:r.id,valor:fc?.valor})}>Revisar</button>
+            <button disabled={!operable||busy||!!pend||t.inicial===null||t.conteo!==null} onClick={()=>abrirMovimiento("liquidacion",{userId:id,reservaId:r.id,reservaVersion:r.version,valor:fc?.valor,regla:fc?.regla||"ordinaria",aviso:fc?.aviso||"",cargoDinero:fc?.cargo,usarPaquete:!!fc?.usosPaquete?.length,uso:Object.fromEntries((fc?.usosPaquete||[]).map(u=>[u.paqueteId,u.minutos]))})}>Revisar</button>
           </div>;})}</details>)}
       </section>
       <section className="caja-panel" id="caja-panel-registrar" role="tabpanel" aria-labelledby="caja-tab-registrar" hidden={panelVisible!=="registrar"} ref={editor}><h3>{tiposCaja[modo]||"Registrar movimiento"}</h3>
       {!operable?<p>Fecha de consulta. Registra el movimiento en la caja operativa y selecciona la fecha de servicio correspondiente.</p>:
-      <form className="caja-formulario" onSubmit={confirmar}><fieldset disabled={busy||!!pend}><div className="campos">
-        <label>Operación<select aria-label="Operación" value={modo} onChange={e=>setF({tipo:e.target.value,userId:uid})}>{gruposCaja.map(([grupo,tipos])=>{const disponibles=tipos.filter(k=>t.inicial===null?k==="apertura":t.conteo!==null?k==="reverso":k!=="apertura");return disponibles.length?<optgroup key={grupo} label={grupo}>{disponibles.map(k=><option key={k} value={k}>{tiposCaja[k]}</option>)}</optgroup>:null;})}</select></label>
-        {conPro&&<label>Profesional<select aria-label="Profesional" required value={uid} onChange={e=>setF({tipo:modo,userId:e.target.value})}><option value="">Seleccionar</option>{idsPro.map(id=><option key={id} value={id}>{nombre(id)} · {id}</option>)}</select></label>}
-        {conReserva&&uid&&<label>Reserva<select required value={r?.id||""} onChange={e=>setF({tipo:modo,userId:uid,reservaId:e.target.value,valor:ficha(e.target.value)?.valor})}><option value="">Seleccionar</option>{d.reservas.filter(r=>r.userId===uid).map(r=><option key={r.id} value={r.id}>{desc(r)} · {r.id}</option>)}</select></label>}
-        {modo==="liquidacion"&&r&&<label>Criterio confirmado<select value={regla} onChange={e=>set("regla",e.target.value)}>{Object.entries(reglasCaja).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
+      <form className="caja-formulario" onSubmit={confirmar}><fieldset disabled={busy||!!pend}>
+      {retorno&&<p className="notice notice-info">Compra para {nombre(retorno.form.userId)} · {retorno.servicio} · Reserva {retorno.form.reservaId}. El reparto se conserva.<button type="button" onClick={()=>{setF(retorno.form);setRetorno(null);}}>Volver a la liquidación</button></p>}
+      <div className="campos">
+        <label>Operación<select aria-label="Operación" disabled={!!retorno} value={modo} onChange={e=>setF({tipo:e.target.value,userId:uid})}>{gruposCaja.map(([grupo,tipos])=>{const disponibles=tipos.filter(k=>t.inicial===null?k==="apertura":t.conteo!==null?k==="reverso":k!=="apertura");return disponibles.length?<optgroup key={grupo} label={grupo}>{disponibles.map(k=><option key={k} value={k}>{tiposCaja[k]}</option>)}</optgroup>:null;})}</select></label>
+        {conPro&&<label>Profesional<select aria-label="Profesional" required disabled={!!retorno} value={uid} onChange={e=>setF({tipo:modo,userId:e.target.value})}><option value="">Seleccionar</option>{idsPro.map(id=><option key={id} value={id}>{nombre(id)} · {id}</option>)}</select></label>}
+        {conReserva&&uid&&<label>Reserva<select aria-label="Reserva" required value={r?.id||""} onChange={e=>setF({tipo:modo,userId:uid,reservaId:e.target.value,reservaVersion:d.reservas.find(r=>r.id===e.target.value)?.version,valor:ficha(e.target.value)?.valor})}><option value="">Seleccionar</option>{d.reservas.filter(r=>r.userId===uid).map(r=><option key={r.id} value={r.id}>{desc(r)} · {r.id}</option>)}</select></label>}
+        {modo==="liquidacion"&&r&&<label>Criterio confirmado<select aria-label="Criterio confirmado" value={regla} onChange={e=>setF(prev=>({...prev,regla:e.target.value,uso:{},cargoDinero:""}))}>{Object.entries(reglasCaja).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
         {modo==="liquidacion"&&r&&["oportuna","tardia"].includes(regla)&&<label>Aviso recibido (Bogotá)<input required type="datetime-local" value={f.aviso||""} onChange={e=>set("aviso",e.target.value)}/></label>}
         {necesitaValor&&(modo!=="liquidacion"||r)&&numero("valor",modo==="liquidacion"?"Valor reservado (COP)":modo==="conteo"?"Efectivo contado (COP)":"Importe (COP)")}
         {modo==="apertura"&&<>{numero("base","Base objetivo (COP)",t.base)}{numero("inicial","Saldo inicial real (COP)")}</>}
         {conMedio&&<>{numero("efectivo","Efectivo (COP)","",false)}{numero("transferencia","Transferencia (COP)","",false)}</>}
         {modo==="liquidacion"&&excedente>0&&<label>Excedente {pesosCaja(excedente)}<select required value={f.destino||""} onChange={e=>set("destino",e.target.value)}><option value="">Seleccionar destino</option><option value="credito">Saldo a favor</option><option value="devolver">Devolución pendiente</option></select></label>}
       </div>
+      {altaPaquete&&<div className="paquete-reparto"><h3>Horas del paquete</h3>
+        {modo==="paqueteAlta"&&<><label>Origen de las horas<select aria-label="Origen de las horas" value={f.altaOrigen||"inicial"} onChange={e=>setF(prev=>({...prev,altaOrigen:e.target.value,compraId:"",validado:false}))}><option value="inicial">Saldo inicial validado de Excel</option><option value="pago">Compra ya registrada en Cobros</option></select></label>
+          {f.altaOrigen==="pago"?<label>Pago de paquete existente<select aria-label="Pago de paquete existente" required value={f.compraId||""} onChange={e=>set("compraId",e.target.value)}><option value="">Seleccionar pago</option>{(d.comprasPaquete||[]).filter(p=>p.userId===uid).map(p=><option key={p.id} value={p.id}>{p.fecha} · {pesosCaja(p.valor)} · {p.motivo}</option>)}</select></label>:<label><input type="checkbox" required checked={!!f.validado} onChange={e=>set("validado",e.target.checked)}/>Saldo inicial revisado y validado; sin ingreso de dinero</label>}</>}
+        <div className="campos">{numero("horasPaquete","Horas del paquete",0)}{numero("minutosPaquete","Minutos adicionales",0)}
+          <label>Inicio del paquete<input type="date" required value={inicioPaquete} onChange={e=>setF(prev=>({...prev,inicioPaquete:e.target.value,vencimientoPaquete:undefined}))}/></label>
+          <label>Vencimiento del paquete<input type="date" required min={inicioPaquete} value={vencimientoPaquete} onChange={e=>set("vencimientoPaquete",e.target.value)}/></label></div>
+        <small>{d.vigenciaDias?`Vigencia propuesta: ${d.vigenciaDias} días. Fecha final editable.`:"Sin vigencia predeterminada: indica la fecha de vencimiento."}</small>
+        {modo==="paqueteAlta"&&<p>Este registro no suma efectivo ni transferencias.</p>}
+      </div>}
+      {modo==="paqueteConfig"&&<div className="paquete-reparto">{numero("dias","Vigencia predeterminada (días)",d.vigenciaDias??"",false)}<p>Dejar vacío quita la propuesta. Los paquetes existentes conservan su vencimiento.</p></div>}
+      {modo==="liquidacion"&&r&&<div className="paquete-reparto">
+        <label><input type="checkbox" checked={!!f.usarPaquete} onChange={e=>{
+          const uso={};let faltan=minutosObjetivo;
+          if(e.target.checked)for(const p of paquetesDisponibles){const n=Math.min(faltan,p.disponible);if(n)uso[p.id]=n;faltan-=n;}
+          setF(prev=>({...prev,usarPaquete:e.target.checked,uso,cargoDinero:""}));
+        }}/>Usar paquete</label>
+        {f.usarPaquete&&<><p>Reserva: {tiempoCaja(r.duracion)} · A cubrir según criterio: <strong>{tiempoCaja(minutosObjetivo)}</strong></p>
+          {!paquetesDisponibles.length&&<p>No hay saldo vigente para la fecha del servicio.</p>}
+          <div className="campos">{paquetesDisponibles.map((p,i)=><label key={p.id}>Paquete {i+1} · Minutos a usar · Vence {p.vencimiento}<input aria-label={"Minutos de "+p.id} type="number" min="0" max={p.disponible} step="1" value={f.uso?.[p.id]||""} onChange={e=>set("uso",{...f.uso,[p.id]:e.target.value})}/><small>Disponible {tiempoCaja(p.disponible)} · Saldo resultante {tiempoCaja(p.disponible-Number(f.uso?.[p.id]||0))}</small></label>)}</div>
+          <p>Cubierto: <strong>{tiempoCaja(cubierto)}</strong> · Sin cubrir: <strong>{tiempoCaja(minutosSinCubrir)}</strong></p>
+          {minutosSinCubrir>0&&<>{numero("cargoDinero","Cargo en dinero por minutos sin cubrir (COP)","",cubierto>0)}
+            <button type="button" onClick={()=>{setRetorno({form:{...f,uso:{...f.uso}},servicio,objetivo:minutosObjetivo});setF({tipo:"paquete",userId:uid,inicioPaquete:servicio});}}>Comprar otro paquete</button>
+            <button type="button" onClick={()=>{setRetorno({form:{...f,uso:{...f.uso}},servicio,objetivo:minutosObjetivo});setF({tipo:"paqueteAlta",userId:uid,altaOrigen:"pago",inicioPaquete:servicio});}}>Vincular compra ya pagada</button></>}
+          <p>Por cobrar en dinero: <strong>{pesosCaja(calculado)}</strong>. No es ingreso hasta registrar el pago.</p>
+        </>}
+      </div>}
       {uid&&<div className="caja-saldo"><small>Saldo a favor<strong>{pesosCaja(saldo?.credito||0)}</strong></small><small>Por devolver<strong>{pesosCaja(saldo?.devolver||0)}</strong></small></div>}
-      {modo==="liquidacion"&&f.valor&&<small>Anticipo del 50 % hasta el día anterior: {pesosCaja(Number(f.valor)/2)}. Saldo al finalizar la jornada. Cargo según criterio: {pesosCaja(calculado)}. Ya aplicado: {pesosCaja(ficha(r?.id)?.aplicado||0)}.</small>}
+      {modo==="liquidacion"&&f.valor&&<small>{f.usarPaquete?`Cubierto con horas: ${tiempoCaja(cubierto)}. Cargo en dinero: ${pesosCaja(calculado)}.`:`Anticipo del 50 % hasta el día anterior: ${pesosCaja(Number(f.valor)/2)}. Saldo al finalizar la jornada. Cargo según criterio: ${pesosCaja(calculado)}.`} Ya aplicado: {pesosCaja(ficha(r?.id)?.aplicado||0)}.</small>}
       {reparte&&<section><h3>Distribución entre cargos pendientes</h3>{!d.fichas.some(x=>x.userId===uid&&x.cargo>x.aplicado)&&<p>No hay cargos pendientes. Revisa primero la liquidación del arriendo.</p>}
         <div className="campos">{d.fichas.filter(x=>x.userId===uid&&x.cargo>x.aplicado).map(x=><label key={x.id}>{x.fecha} · {desc(x)} · Pendiente {pesosCaja(x.cargo-x.aplicado)}<input aria-label={"Aplicar a "+x.id} type="number" min="0" step="1" max={x.cargo-x.aplicado} value={f.reparto?.[x.id]||""} onChange={e=>set("reparto",{...f.reparto,[x.id]:e.target.value})}/></label>)}</div></section>}
       {modo==="conteo"&&f.valor!==undefined&&<p>Diferencia frente al esperado: {pesosCaja(Number(f.valor)-t.esperado)}</p>}
       {modo==="reverso"&&<p>Movimiento a revertir: {tiposCaja[d.movimientos.find(e=>e.id===d.ultimo)?.tipo]} · {d.ultimo}</p>}
       <label>Concepto o justificación (sin datos de pacientes)<input maxLength="240" value={f.motivo||""} onChange={e=>set("motivo",e.target.value)}/></label>
       <div className="caja-acciones"><button type="submit" disabled={conReserva&&!r}>{busy?"Registrando…":accionesCaja[modo]||"Registrar movimiento"}</button></div></fieldset></form>}
-      </section><section className="caja-panel" id="caja-panel-movimientos" role="tabpanel" aria-labelledby="caja-tab-movimientos" hidden={panelVisible!=="movimientos"}><h3>Movimientos del día</h3>{!d.movimientos.length&&<div className="caja-vacio"><strong>Sin movimientos registrados</strong>{fecha.split("-").reverse().join("/")}</div>}
+      </section>
+      <section className="caja-panel" id="caja-panel-paquetes" role="tabpanel" aria-labelledby="caja-tab-paquetes" hidden={panelVisible!=="paquetes"}>
+        {d.paquetesVersion!==1&&<p role="alert" className="notice notice-danger">Paquetes requiere actualizar el servidor. No registres compras de horas hasta completar la actualización.</p>}
+        <div className="section-head"><h3>Paquetes de horas</h3><div className="toolbar-actions"><button disabled={!operable||busy||!!pend||t.inicial===null||t.conteo!==null} onClick={()=>abrirMovimiento("paqueteConfig",{dias:d.vigenciaDias??""})}>Configurar vigencia</button></div></div>
+        <p>Vigencia predeterminada: {d.vigenciaDias?`${d.vigenciaDias} días`:"Sin configurar; fecha obligatoria en cada alta"}. Se valida contra la fecha del servicio.</p>
+        <label>Profesional de paquetes<select aria-label="Profesional de paquetes" value={proPaquete} onChange={e=>setProPaquete(e.target.value)}><option value="">Seleccionar profesional</option>{idsPro.map(id=><option key={id} value={id}>{nombre(id)} · {id}</option>)}</select></label>
+        {proPaquete&&<><div className="toolbar-actions"><button disabled={!operable||busy||!!pend||t.inicial===null||t.conteo!==null} onClick={()=>abrirMovimiento("paquete",{userId:proPaquete})}>Comprar paquete</button><button disabled={!operable||busy||!!pend||t.inicial===null||t.conteo!==null} onClick={()=>abrirMovimiento("paqueteAlta",{userId:proPaquete})}>Registrar horas sin ingreso</button></div>
+          <div className="paquete-lista">{(d.paquetes||[]).filter(p=>p.userId===proPaquete).map(p=><article key={p.id} className="paquete-item"><strong>{tiempoCaja(p.saldo)}</strong><span>{p.vencimiento<fecha?"Vencido":p.inicio>fecha?"Aún no vigente":p.saldo?"Disponible":"Agotado"} · Vence {p.vencimiento}</span><small>Inicial: {tiempoCaja(p.minutos)} · Desde {p.inicio}</small><small>{p.id}</small></article>)}</div>
+          {!(d.paquetes||[]).some(p=>p.userId===proPaquete)&&<p>Este profesional no tiene paquetes registrados.</p>}
+          <h3>Historial de paquetes</h3>{(d.historialPaquetes||[]).filter(e=>e.userId===proPaquete||(e.origen&&(d.historialPaquetes||[]).some(x=>x.id===e.origen&&x.userId===proPaquete))).slice().reverse().map(e=><details key={e.id} className="caja-movimiento"><summary>{tiposCaja[e.tipo]} · {e.fecha}{e.anulado?" · Reversado":""}</summary><p>{e.actor} · {new Date(e.hora).toLocaleString("es-CO",{timeZone:"America/Bogota"})} · {e.motivo}</p>
+            {e.paquete&&<p>{e.paquete.id} · Alta {tiempoCaja(e.paquete.minutos)} · Vence {e.paquete.vencimiento}{e.paquete.compra?" · Pago vinculado: "+e.paquete.compra:" · Saldo inicial sin ingreso"}</p>}
+            {(e.cambiosPaquete||[]).map(u=><p key={u.paqueteId}>{u.paqueteId} · {u.minutos>0?"Consumo":"Restitución"}: {tiempoCaja(Math.abs(u.minutos))} · Reserva {u.reservaId} · {u.fechaServicio}</p>)}{e.origen&&<p>Revierte {e.origen}</p>}
+          </details>)}</>}
+      </section>
+      <section className="caja-panel" id="caja-panel-movimientos" role="tabpanel" aria-labelledby="caja-tab-movimientos" hidden={panelVisible!=="movimientos"}><h3>Movimientos del día</h3>{!d.movimientos.length&&<div className="caja-vacio"><strong>Sin movimientos registrados</strong>{fecha.split("-").reverse().join("/")}</div>}
         {d.movimientos.slice().reverse().map(e=><details key={e.id} className={`caja-movimiento ${e.anulado?"":["gasto","entrega","devolucion"].includes(e.tipo)?"salida":e.efectivo||e.transferencia?"ingreso":""}`}><summary><strong>{tiposCaja[e.tipo]}{e.tipo!=="reverso"&&" · "+(e.tipo==="liquidacion"?"Valor reservado ":"")+pesosCaja(e.valor??e.inicial??0)}</strong> {e.anulado&&<span className="status-chip chip-muted">Reversado</span>}<small>{new Date(e.hora).toLocaleTimeString("es-CO",{timeZone:"America/Bogota",hour:"2-digit",minute:"2-digit"})} · {nombre(e.userId||e.actor)}{e.motivo?" · "+e.motivo:""}</small></summary>
           <p>{e.actor} · {new Date(e.hora).toLocaleString("es-CO",{timeZone:"America/Bogota"})} · {e.id}</p>
           {e.motivo&&<p>{e.motivo}</p>}{e.origen&&<p>Revierte: {e.origen}</p>}
           {e.regla&&<p>{reglasCaja[e.regla]} · {e.politica}</p>}
           {e.efectivo!=null&&<p>Efectivo {pesosCaja(e.efectivo)} · Transferencia {pesosCaja(e.transferencia)}</p>}
           {e.lineas.map(l=><p key={l.ref.id}>{l.ref.fecha} · {l.ref.id} · Cambio de cargo {pesosCaja(l.cargo||0)} · Cambio aplicado {pesosCaja(l.aplicado||0)}</p>)}
+          {e.paquete&&<p>Paquete {e.paquete.id} · {tiempoCaja(e.paquete.minutos)} · Vence {e.paquete.vencimiento}</p>}
+          {(e.cambiosPaquete||[]).map(u=><p key={u.paqueteId}>{u.paqueteId} · {u.minutos>0?"Consumo":"Restitución"}: {tiempoCaja(Math.abs(u.minutos))} · Reserva {u.reservaId}</p>)}
         </details>)}</section>
     </>}
   </div>;

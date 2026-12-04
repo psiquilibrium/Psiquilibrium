@@ -98,3 +98,13 @@ function entorno(){
   assert.equal(x.ok,false);assert.equal(e.read().totales.efectivo,0);
   console.log('OK liberación con prórroga, exención sin consumo y compra inválida sin ingreso parcial');
 }
+{
+  const e=entorno();e.alta(300);
+  const creado=e.api.crearReserva({operationId:'op_'+randomUUID(),consultorio:1,fecha:e.fecha,franja:12,duracion:60,targetUserId:'p1'},e.token);
+  assert.equal(creado.ok,true,creado.error);
+  const r=e.read().reservas.find(x=>x.id===creado.id);
+  assert.equal(e.api.moverReserva({id:r.id,consultorio:2,fecha:e.fecha,franja:14,expectedVersion:r.version},e.token).ok,true);
+  assert.equal(e.read().paquetes[0].saldo,300);
+  assert.equal(e.read().movimientos.length,2);
+  console.log('OK crear y mover reservas no consumen minutos ni generan movimientos de caja');
+}
