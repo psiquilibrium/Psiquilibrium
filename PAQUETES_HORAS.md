@@ -1,8 +1,8 @@
-# Paquetes de horas de arriendo (sin publicar)
+# Paquetes de horas de arriendo (publicacion parcial)
 
 ## Publicacion autorizada: 4 de diciembre de 2026
 
-Publicacion en curso por autorizacion expresa de Ramiro. Punto anterior:
+Publicacion parcial por autorizacion expresa de Ramiro. Punto anterior:
 main/origin 6c1d7b8, backend de produccion version 38 (Cobros y cuadre diario).
 Se descargo el codigo de esa version a
 /private/tmp/psiquilibrium-publicacion-paquetes-20261204 antes de subir cambios.
@@ -16,6 +16,20 @@ presentacion, paquetes navegador y caja navegador aprobados. Las pruebas
 de navegador usan datos simulados en escritorio, iPhone 13, Pixel 5 y ancho
 320/compacto; no equivalen a telefonos fisicos. Se mantiene la limitacion
 de conexion descrita abajo. No se importan saldos ni escriben cobros reales.
+
+Backend publicado y listado de nuevo: version 39, descripcion Paquetes de
+horas en Cobros - 2026-12-04, mismo deployment y SCRIPT_URL. Interfaz integrada
+localmente en main mediante fast-forward; el envio a origin fallo por falta
+de credenciales Git HTTPS. La conexion GitHub alternativa declara pull=true
+y push=false: no se intento eludir ese permiso. origin/main sigue en
+6c1d7b8, por lo que GitHub Pages aun muestra la interfaz anterior. La
+publicacion NO esta completa y no se verifico una interfaz de Paquetes
+publicada. El backend conserva compatibilidad con la interfaz anterior.
+
+Pendiente: autenticar Git con una cuenta autorizada para escribir en
+psiquilibrium/Psiquilibrium, ejecutar git push origin main y verificar que
+GitHub Pages sirva el index.html nuevo. No repetir clasp push/deploy para
+completar solo ese paso. No se registraron cobros ni horas en produccion.
 
 ## Diagnostico e integracion
 
