@@ -1,5 +1,32 @@
 # Cobros y cuadre diario: piloto sin publicar
 
+## Verificacion final para preparar publicacion (3 de diciembre de 2026)
+
+Piloto manual completado por Ramiro en el entorno aislado, sin dinero real.
+CSV del 1 de diciembre: efectivo esperado y contado 100000, diferencia 0,
+transferencias 90000; conserva conteo revertido, reverso y nuevo conteo.
+CSV del 2 de diciembre: apertura 100000, cobros en efectivo 50000,
+esperado y contado 150000, diferencia 0, transferencias 250000.
+Nueve operaciones con IDs distintos; pago unico de 200000 repartido entre
+dos reservas (80000 y 120000), prorroga y cancelacion oportuna sin cargo,
+exencion por emergencia sin cargo y paquete de 100000 por transferencia.
+Deuda, creditos y devoluciones pendientes al cierre: 0.
+
+Ramiro decide no condicionar la publicacion a telefonos fisicos: Valentina
+opera habitualmente en computador. Esa prueba queda pendiente; las pruebas
+emuladas no equivalen a Safari/iPhone o Android reales.
+Esta preparacion no publica frontend/backend ni abre caja en produccion.
+Los archivos y cuentas de .pruebas permanecen excluidos de Git y clasp.
+
+Antes del primer movimiento real, confirmar con Valentina fecha de corte,
+efectivo contado y saldos iniciales por profesional. No copiar los movimientos
+ficticios ni registrar anticipos historicos como dinero recibido nuevamente.
+Respaldar la hoja operativa antes de publicar. Desplegar backend primero y
+frontend despues, conservando el deployment actual y SCRIPT_URL.
+Guardar la version anterior mostrada por clasp deployments para poder
+restaurarla sin borrar CajaArriendos ni Auditoria. Si falla un paso, detener
+la publicacion antes del siguiente y revisar el mensaje.
+
 ## Ajuste visual posterior al piloto manual
 
 La vista ahora separa Arriendos, Registrar y Movimientos. El resumen conserva
