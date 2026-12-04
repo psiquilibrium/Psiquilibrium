@@ -260,6 +260,26 @@ verificado otra red, un login limpio, ni dispositivos fisicos moviles.
 Los errores de manifest por abrir mediante file:// no se interpretan como
 fallos del backend. No se cambio codigo funcional ni se publico produccion.
 
+## Comparacion tras cambio de conexion informado por el usuario
+
+El 4 de diciembre de 2026, el usuario confirmo haber conectado el computador
+al internet compartido del celular. Sin cambiar codigo, sesion, backend ni
+datos, se repitio Actualizar cuadre en el mismo Chrome y copia de PRUEBAS.
+La consola de la app registra dos consultas nuevas getCuadre correctas:
+3.466 s y 2.543 s. Se distinguen de los resultados anteriores de esa misma
+sesion: timeout de 20.004 s y recuperacion manual de 2.605 s.
+
+En ambas actualizaciones se conservaron los datos visibles. Paquetes muestra
+4 h 30 min disponibles, vencimiento 2027-02-15, inicial agotado e historial;
+la caja sigue con 100.000 de efectivo esperado, 200.000 de transferencias y
+deuda 0 ficticios. No se registraron movimientos ni se publico produccion.
+
+La muestra es de dos consultas, no una prueba de estabilidad prolongada ni
+de login limpio. El cambio de red es confirmado por el usuario, no por una
+inspeccion de ajustes de red. El resultado es compatible con una diferencia
+de conexion, pero no demuestra causalidad: tambien cambiaron el momento y
+el estado previo del servicio. La causa de la intermitencia sigue abierta.
+
 ## Publicacion y reversion posteriores
 
 Con aprobacion y respaldo previo, verificar la version anterior con
