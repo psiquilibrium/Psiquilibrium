@@ -99,9 +99,61 @@ button:disabled{opacity:0.5;cursor:default;}
 .caja label,.caja small{display:block;font-size:12px;overflow-wrap:anywhere;}
 .caja label input,.caja label select{margin-top:3px;min-width:0;}
 .caja fieldset{border:0;min-width:0;}
+.caja p{overflow-wrap:anywhere;}
 .caja .renglon{padding:7px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere;font-size:13px;}
 .caja .cifras{display:flex;flex-wrap:wrap;gap:8px 22px;background:var(--cyan-light);padding:10px 12px;margin-top:12px;}
 .caja .cifras strong{display:block;font-size:16px;font-variant-numeric:tabular-nums;}
+.caja{--caja-verde:#0f6e56;--caja-ambar:#936415;}
+.caja .section-head{align-items:center;margin-bottom:16px;}
+.caja .section-head h2{font-size:19px;margin-bottom:4px;}
+.caja .caja-fechas{display:flex;gap:12px;flex-wrap:wrap;align-items:end;padding-bottom:16px;}
+.caja-fechas label{flex:1 1 180px;max-width:300px;}
+.caja-estado{font-size:12px;font-weight:700;color:var(--caja-verde);}
+.caja-estado.atencion{color:var(--caja-ambar);}
+.caja-resumen{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#fff;border-top:3px solid var(--caja-verde);border-bottom:1px solid var(--border);padding:16px 0;}
+.caja-resumen>div{padding:0 16px;border-right:1px solid var(--border);min-width:0;}
+.caja-resumen>div:last-child{border:0;}
+.caja-resumen small{color:var(--muted);margin-bottom:6px;}
+.caja-resumen strong{display:block;font-size:23px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.3;}
+.caja-resumen .principal strong{color:var(--caja-verde);}
+.caja-resumen .diferencia strong{color:var(--danger);}
+.caja-desglose{border-bottom:1px solid var(--border);}
+.caja-desglose>summary{padding:10px 2px;cursor:pointer;font-size:12px;color:var(--muted);}
+.caja-desglose .cifras{background:transparent;margin:0;padding:4px 0 12px;gap:10px 24px;}
+.caja-pestanas{display:flex;gap:24px;border-bottom:1px solid var(--border);margin:18px 0 0;overflow-x:auto;}
+.caja-pestanas button{border:0;border-radius:0;border-bottom:3px solid transparent;font-weight:600;color:var(--muted);padding:12px 2px;white-space:nowrap;flex-shrink:0;}
+.caja-pestanas button[aria-selected=true]{border-bottom-color:var(--caja-verde);color:var(--navy);}
+.caja section.caja-panel{border-top:0;margin:0;padding:18px 0;}
+.caja-panel{scroll-margin-top:80px;}
+.caja-profesional{border-bottom:1px solid var(--border);}
+.caja-profesional>summary{padding:12px 0;cursor:pointer;font-size:14px;font-weight:700;}
+.caja-profesional>summary small{display:inline;font-weight:400;color:var(--muted);margin-left:8px;}
+.caja-reserva{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:12px 8px 12px 16px;border-left:2px solid var(--border);border-bottom:1px solid #e3edf2;}
+.caja-reserva:last-child{border-bottom:0;}
+.caja-reserva strong{font-size:13px;}
+.caja-reserva>div{min-width:0;overflow-wrap:anywhere;}
+.caja-reserva .status-chip{white-space:normal;max-width:100%;}
+.caja-reserva small{color:var(--muted);line-height:1.5;margin-top:3px;}
+.caja-pendiente{color:var(--caja-ambar);font-size:12px;}
+.caja-reserva-valor{text-align:right;font-size:13px;font-variant-numeric:tabular-nums;}
+.caja .caja-vacio{padding:28px 0;color:var(--muted);font-size:13px;}
+.caja .caja-vacio strong{display:block;color:var(--navy);margin-bottom:4px;font-size:15px;}
+.caja .caja-formulario{max-width:850px;}
+.caja .caja-formulario .campos{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
+.caja .caja-formulario fieldset>label{margin-top:16px;}
+.caja .caja-formulario h3{margin-bottom:14px;}
+.caja-acciones{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding-top:16px;margin-top:16px;border-top:1px solid var(--border);}
+.caja-acciones button[type=submit],.caja-boton-principal{background:var(--navy);color:#fff;border-color:var(--navy);font-weight:600;}
+.caja .caja-saldo{display:flex;gap:24px;padding:10px 0;margin-top:10px;border-bottom:1px solid var(--border);}
+.caja-saldo small{color:var(--muted);}
+.caja-saldo strong{display:block;color:var(--caja-verde);font-size:15px;}
+.caja-movimiento{border-bottom:1px solid var(--border);padding:0 0 0 12px;border-left:3px solid var(--border);}
+.caja-movimiento.ingreso{border-left-color:var(--caja-verde);}
+.caja-movimiento.salida{border-left-color:var(--caja-ambar);}
+.caja-movimiento>summary{cursor:pointer;padding:12px 0;}
+.caja-movimiento>summary strong{font-size:13px;}
+.caja-movimiento>summary small{color:var(--muted);margin-top:4px;line-height:1.4;}
+.caja-movimiento p{font-size:12px;overflow-wrap:anywhere;margin-bottom:8px;line-height:1.5;}
 .floating-notice{position:fixed;z-index:999;padding:10px 14px;border-radius:10px;font-size:13px;border:1px solid var(--border);box-shadow:0 8px 24px rgba(27,58,107,0.14);display:flex;gap:10px;align-items:center;}
 .toast-notice{top:16px;right:16px;}
 .clipboard-notice{top:16px;left:50%;transform:translateX(-50%);}
@@ -150,6 +202,18 @@ button:disabled{opacity:0.5;cursor:default;}
 .mobile-day-button.today:not(.selected){background:var(--cyan-light);border-color:var(--cyan);}
 @media(max-width:720px){
   .caja .campos{grid-template-columns:1fr;}
+  .caja .caja-formulario .campos{grid-template-columns:1fr;}
+  .caja-panel{scroll-margin-top:150px;}
+  .caja-resumen{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:18px;}
+  .caja-resumen>div{padding:0 12px;}
+  .caja-resumen>div:nth-child(2){border:0;}
+  .caja-resumen strong{font-size:20px;}
+  .caja-reserva{grid-template-columns:minmax(0,1fr) auto;padding-left:8px;gap:8px;}
+  .caja-reserva-valor{grid-row:2;text-align:left;}
+  .caja-reserva>button{grid-column:2;grid-row:1 / span 2;}
+  .caja-fechas label{max-width:none;flex-basis:140px;}
+  .caja .section-head h2{font-size:17px;}
+  .caja-acciones button[type=submit]{flex:1;}
   #root{padding:0.75rem;}
   button{min-height:42px;padding:9px 12px;}
   input,select{min-height:42px;font-size:16px;}
@@ -2121,7 +2185,7 @@ function App(){
             <div key={`${ev.timestamp}-${ev.elementoId}-${i}`} className="list-card" style={{borderLeft:`4px solid ${accionColor[ev.accion]||"var(--border)"}`}}>
               <div className="list-main">
                 <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"flex-start",flexWrap:"wrap",marginBottom:4}}>
-                  <div className="list-title">{`${ev.nombre||ev.userId||"Usuario"} ${ev.resumen||"realizó un cambio"}`}</div>
+                  <div className="list-title">{textoActividad(ev)}</div>
                   <span className="status-chip chip-info">{accionTexto[ev.accion]||ev.accion||"Actividad"}</span>
                 </div>
                 <div className="list-meta">
@@ -2307,6 +2371,21 @@ const tiposCaja={apertura:"Apertura de caja",liquidacion:"Liquidación de reserv
 const reglasCaja={ordinaria:"Arriendo ordinario",oportuna:"Cancelación oportuna",tardia:"Cancelación tardía",inasistencia:"Inasistencia",liberada:"Sin confirmación: liberar sin cobro",exenta:"Exención por emergencia"};
 const pesosCaja=n=>n==null?"Sin registrar":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(n);
 const totalesCaja={base:"Base objetivo",inicial:"Apertura real",efectivo:"Cobros en efectivo",transferencia:"Cobros por transferencia",gastos:"Gastos en efectivo",entregas:"Entregas y retiros",devolucionEfectivo:"Devuelto en efectivo",devolucionTransferencia:"Devuelto por transferencia",esperado:"Efectivo esperado",conteo:"Efectivo contado",diferencia:"Diferencia",pendiente:"Deuda acumulada al día"};
+function textoActividad(ev){
+  const autor=ev.nombre||ev.userId||"Usuario";
+  if(ev.tipo!=="caja")return `${autor} ${ev.resumen||"realizó un cambio"}`;
+  let datos={};try{datos=JSON.parse(ev.despues||"{}");}catch{}
+  const legado=String(ev.resumen||"").split(" registró en caja de arriendos: ")[1]?.split(" · ");
+  const tipo=datos?.tipo||legado?.[0],fecha=datos?.fecha||legado?.[1];
+  const nombres={...tiposCaja,aplicar:"Aplicación de saldo a favor",reverso:"Reversión de asiento"};
+  return [autor,nombres[tipo]||"Movimiento de caja",fecha&&`Caja del ${String(fecha).split("-").reverse().join("/")}`].filter(Boolean).join(" · ");
+}
+const gruposCaja=[
+  ["Arriendos",["liquidacion","prorroga"]],
+  ["Cobros y saldos",["anticipo","anticipoLibre","abono","pago","aplicar","devolucion","deuda","creditoInicial","paquete","otroIngreso"]],
+  ["Caja",["apertura","gasto","entrega","conteo"]],
+  ["Correcciones",["reverso"]]
+];
 function exportarCaja(d){
   const rows=[["Cuadre de arriendos",d.fecha],...Object.entries(totalesCaja).map(([k,label])=>[label,d.totales[k]]),["Explicación",d.totales.explicacion],[],
     ["Operación","Fecha de caja","Registro UTC","Responsable","Tipo","Profesional (ID)","Concepto","Importe","Efectivo","Transferencia","Cambio crédito","Cambio por devolver","Criterio","Aviso Bogotá","Referencia reversada","Reversado"]];
@@ -2326,6 +2405,7 @@ function CuadreDiario({token,actor,users}){
   const [fecha,setFecha]=useState(pend?.asiento.fecha||hoy),[servicio,setServicio]=useState(fecha);
   const [d,setD]=useState(null),[error,setError]=useState(""),[ciclo,releer]=useState(0),[busy,setBusy]=useState(false);
   const [f,setF]=useState({tipo:"liquidacion"}),[msg,setMsg]=useState("");
+  const [panel,setPanel]=useState(null);
   const envio=useRef(false),vivo=useRef(true),editor=useRef(null);
   useEffect(()=>{vivo.current=true;return()=>{vivo.current=false;};},[]);
   useEffect(()=>{
@@ -2350,6 +2430,9 @@ function CuadreDiario({token,actor,users}){
   const calculado=regla==="ordinaria"?Number(f.valor):["inasistencia","tardia"].includes(regla)?Number(f.valor)/2:0;
   const excedente=Math.max(0,(ficha(r?.id)?.aplicado||0)-calculado);
   const operable=d&&d.fecha===fecha&&d.servicio===servicio&&(!d.ultimaFecha||fecha>=d.ultimaFecha)&&fecha<=hoy;
+  const panelVisible=panel||(t.inicial===null?"registrar":"arriendos");
+  const estadoCaja=!operable?"Solo consulta":t.inicial===null?"Sin apertura":t.conteo==null?"Caja abierta":t.diferencia?"Diferencia por revisar":"Conteo confirmado";
+  const abrirMovimiento=(tipo,extra={})=>{setF({tipo,...extra});setPanel("registrar");requestAnimationFrame(()=>editor.current?.scrollIntoView({block:"start",behavior:"auto"}));};
   function guardarPend(x){
     // No se envía dinero si no podremos recuperar el identificador tras una recarga.
     if(x)sessionStorage.setItem(clave,JSON.stringify(x));else sessionStorage.removeItem(clave);
@@ -2386,48 +2469,66 @@ function CuadreDiario({token,actor,users}){
   }
   const numero=(k,titulo,def="",required=true)=><label>{titulo}<input type="number" min="0" step="1" max="99999999999" required={required} value={f[k]??def} onChange={e=>set(k,e.target.value)}/></label>;
   return <div className="caja">
-    <div className="section-head"><h2>Cobros y cuadre diario</h2><div className="toolbar-actions">
+    <div className="section-head"><div><h2>Cobros y cuadre diario</h2>{d&&<span className={`caja-estado ${t.inicial===null||t.diferencia?"atencion":""}`}>{estadoCaja}</span>}</div><div className="toolbar-actions">
       <button disabled={busy} onClick={()=>releer(n=>n+1)}>Actualizar cuadre</button><button disabled={!d||busy} onClick={()=>exportarCaja(d)}>Exportar CSV</button>
+      {d&&operable&&<button className="caja-boton-principal" disabled={busy||!!pend} onClick={()=>abrirMovimiento(t.inicial===null?"apertura":t.conteo!=null?"reverso":"abono")}>{t.inicial===null?"Abrir caja":t.conteo!=null?"Revisar conteo":"Nuevo movimiento"}</button>}
     </div></div>
-    <div className="campos"><label>Fecha de caja<input type="date" value={fecha} disabled={busy||!!pend} onChange={e=>{setFecha(e.target.value);setServicio(e.target.value);setF({});setMsg("");}}/></label>
+    <div className="caja-fechas"><label>Fecha de caja<input type="date" value={fecha} disabled={busy||!!pend} onChange={e=>{setFecha(e.target.value);setServicio(e.target.value);setF({});setPanel(null);setMsg("");}}/></label>
       <label>Reservas del<input type="date" value={servicio} disabled={busy||!!pend} onChange={e=>{setServicio(e.target.value);setF({});setMsg("");}}/></label></div>
     {error&&<p role="alert" className="notice notice-danger">{error}</p>}{msg&&<p role="status" className="notice notice-info">{msg}</p>}
     {pend&&<div className="notice notice-info">Pendiente de confirmación: {tiposCaja[pend.asiento.tipo]} · {pend.asiento.fecha}<button disabled={busy} onClick={()=>enviar(pend)}>Verificar operación</button></div>}
     {!d&&!error&&<p>Cargando cuadre…</p>}
-    {d&&<><div className="cifras">{Object.entries(totalesCaja).map(([k,label])=><small key={k}>{label}<strong>{pesosCaja(t[k])}</strong></small>)}</div>
-      {t.explicacion&&<p>Explicación del conteo: {t.explicacion}</p>}
-      <section><h3>Arriendos por profesional</h3>{!d.reservas.length&&<p>No hay reservas para esta fecha de servicio.</p>}
-        {idsPro.filter(id=>d.reservas.some(r=>r.userId===id)).sort((a,b)=>nombre(a).localeCompare(nombre(b))).map(id=><details key={id} open><summary>{nombre(id)} · {id}</summary>
-          {d.reservas.filter(r=>r.userId===id).sort((a,b)=>a.franja-b.franja).map(r=><div className="renglon" key={r.id}>{desc(r)} · {ficha(r.id)?.regla?reglasCaja[ficha(r.id).regla]+" · "+pesosCaja(ficha(r.id).cargo):"Sin liquidar"} {ficha(r.id)?.prorroga&&" · Con prórroga"} <button disabled={!operable||busy||!!pend||t.inicial===null||t.conteo!==null} onClick={()=>{setF({tipo:"liquidacion",userId:id,reservaId:r.id,valor:ficha(r.id)?.valor});editor.current?.scrollIntoView();}}>Revisar</button></div>)}</details>)}
+    {d&&<><div className="caja-resumen" aria-label="Resumen de caja">
+      <div className="principal"><small>Efectivo esperado</small><strong>{pesosCaja(t.esperado)}</strong></div>
+      <div><small>Transferencias recibidas</small><strong>{pesosCaja(t.transferencia)}</strong></div>
+      <div><small>Por cobrar al día</small><strong>{pesosCaja(t.pendiente)}</strong></div>
+      <div className={t.diferencia?"diferencia":""}><small>{t.conteo==null?"Efectivo contado":"Diferencia del conteo"}</small><strong>{pesosCaja(t.conteo==null?null:t.diferencia)}</strong></div>
+    </div>
+      <details className="caja-desglose"><summary>Desglose de caja y medios de pago</summary><div className="cifras">{Object.entries(totalesCaja).filter(([k])=>!["esperado","transferencia","pendiente","diferencia"].includes(k)).map(([k,label])=><small key={k}>{label}<strong>{pesosCaja(t[k])}</strong></small>)}</div>
+      {t.explicacion&&<p>Explicación del conteo: {t.explicacion}</p>}</details>
+      {t.diferencia!==0&&t.explicacion&&<p role="status" className="notice notice-info">Explicación del conteo: {t.explicacion}</p>}
+      <div className="caja-pestanas" role="tablist" aria-label="Tareas de caja">{[["arriendos","Arriendos"],["registrar","Registrar"],["movimientos","Movimientos"]].map(([id,label],i)=><button key={id} id={"caja-tab-"+id} role="tab" aria-selected={panelVisible===id} aria-controls={"caja-panel-"+id} tabIndex={panelVisible===id?0:-1} disabled={busy} onClick={()=>setPanel(id)} onKeyDown={e=>{
+        if(!["ArrowRight","ArrowLeft","Home","End"].includes(e.key))return;
+        e.preventDefault();const tabs=["arriendos","registrar","movimientos"];
+        const next=e.key==="Home"?0:e.key==="End"?2:(i+(e.key==="ArrowRight"?1:2))%3;
+        setPanel(tabs[next]);document.getElementById("caja-tab-"+tabs[next])?.focus();
+      }}>{label}{id==="arriendos"?` (${d.reservas.length})`:id==="movimientos"?` (${d.movimientos.length})`:""}</button>)}</div>
+      <section className="caja-panel" id="caja-panel-arriendos" role="tabpanel" aria-labelledby="caja-tab-arriendos" hidden={panelVisible!=="arriendos"}><h3>Arriendos por profesional</h3>{!d.reservas.length&&<div className="caja-vacio"><strong>Sin reservas para esta fecha</strong>{servicio.split("-").reverse().join("/")}</div>}
+        {idsPro.filter(id=>d.reservas.some(r=>r.userId===id)).sort((a,b)=>nombre(a).localeCompare(nombre(b))).map(id=><details key={id} className="caja-profesional" open><summary>{nombre(id)}<small>{id} · {d.reservas.filter(r=>r.userId===id).length} reservas</small></summary>
+          {d.reservas.filter(r=>r.userId===id).sort((a,b)=>a.franja-b.franja).map(r=>{const fc=ficha(r.id);return <div className="caja-reserva" key={r.id}>
+            <div><strong>{horaFranja(r.franja)}–{horaFranja(r.franja+r.duracion/30)} · {CONS[r.consultorio]}</strong><small>{r.estado}{fc?.prorroga?" · Con prórroga":""}</small><span className={!fc?.regla?"caja-pendiente":"status-chip chip-muted"}>{fc?.regla?reglasCaja[fc.regla]:"Sin liquidar"}</span></div>
+            <div className="caja-reserva-valor">{fc?.regla?<><strong>{pesosCaja(fc.cargo)}</strong><small>Aplicado {pesosCaja(fc.aplicado)} · Pendiente {pesosCaja(fc.cargo-fc.aplicado)}</small></>:<small>Valor por confirmar</small>}</div>
+            <button disabled={!operable||busy||!!pend||t.inicial===null||t.conteo!==null} onClick={()=>abrirMovimiento("liquidacion",{userId:id,reservaId:r.id,valor:fc?.valor})}>Revisar</button>
+          </div>;})}</details>)}
       </section>
-      <section ref={editor}><h3>Registrar movimiento</h3>
+      <section className="caja-panel" id="caja-panel-registrar" role="tabpanel" aria-labelledby="caja-tab-registrar" hidden={panelVisible!=="registrar"} ref={editor}><h3>{tiposCaja[modo]||"Registrar movimiento"}</h3>
       {!operable?<p>Fecha de consulta. Registra el movimiento en la caja operativa y selecciona la fecha de servicio correspondiente.</p>:
-      <form onSubmit={confirmar}><fieldset disabled={busy||!!pend}><div className="campos">
-        <label>Operación<select aria-label="Operación" value={modo} onChange={e=>setF({tipo:e.target.value,userId:uid})}>{Object.entries(tiposCaja).filter(([k])=>t.inicial===null?k==="apertura":t.conteo!==null?k==="reverso":k!=="apertura").map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      <form className="caja-formulario" onSubmit={confirmar}><fieldset disabled={busy||!!pend}><div className="campos">
+        <label>Operación<select aria-label="Operación" value={modo} onChange={e=>setF({tipo:e.target.value,userId:uid})}>{gruposCaja.map(([grupo,tipos])=>{const disponibles=tipos.filter(k=>t.inicial===null?k==="apertura":t.conteo!==null?k==="reverso":k!=="apertura");return disponibles.length?<optgroup key={grupo} label={grupo}>{disponibles.map(k=><option key={k} value={k}>{tiposCaja[k]}</option>)}</optgroup>:null;})}</select></label>
         {conPro&&<label>Profesional<select aria-label="Profesional" required value={uid} onChange={e=>setF({tipo:modo,userId:e.target.value})}><option value="">Seleccionar</option>{idsPro.map(id=><option key={id} value={id}>{nombre(id)} · {id}</option>)}</select></label>}
-        {conReserva&&<label>Reserva<select required value={r?.id||""} onChange={e=>setF({tipo:modo,userId:uid,reservaId:e.target.value,valor:ficha(e.target.value)?.valor})}><option value="">Seleccionar</option>{d.reservas.filter(r=>r.userId===uid).map(r=><option key={r.id} value={r.id}>{desc(r)} · {r.id}</option>)}</select></label>}
-        {modo==="liquidacion"&&<label>Criterio confirmado<select value={regla} onChange={e=>set("regla",e.target.value)}>{Object.entries(reglasCaja).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
-        {modo==="liquidacion"&&["oportuna","tardia"].includes(regla)&&<label>Aviso recibido (Bogotá)<input required type="datetime-local" value={f.aviso||""} onChange={e=>set("aviso",e.target.value)}/></label>}
-        {necesitaValor&&numero("valor",modo==="liquidacion"?"Valor reservado (COP)":modo==="conteo"?"Efectivo contado (COP)":"Importe (COP)")}
+        {conReserva&&uid&&<label>Reserva<select required value={r?.id||""} onChange={e=>setF({tipo:modo,userId:uid,reservaId:e.target.value,valor:ficha(e.target.value)?.valor})}><option value="">Seleccionar</option>{d.reservas.filter(r=>r.userId===uid).map(r=><option key={r.id} value={r.id}>{desc(r)} · {r.id}</option>)}</select></label>}
+        {modo==="liquidacion"&&r&&<label>Criterio confirmado<select value={regla} onChange={e=>set("regla",e.target.value)}>{Object.entries(reglasCaja).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
+        {modo==="liquidacion"&&r&&["oportuna","tardia"].includes(regla)&&<label>Aviso recibido (Bogotá)<input required type="datetime-local" value={f.aviso||""} onChange={e=>set("aviso",e.target.value)}/></label>}
+        {necesitaValor&&(modo!=="liquidacion"||r)&&numero("valor",modo==="liquidacion"?"Valor reservado (COP)":modo==="conteo"?"Efectivo contado (COP)":"Importe (COP)")}
         {modo==="apertura"&&<>{numero("base","Base objetivo (COP)",t.base)}{numero("inicial","Saldo inicial real (COP)")}</>}
         {conMedio&&<>{numero("efectivo","Efectivo (COP)","",false)}{numero("transferencia","Transferencia (COP)","",false)}</>}
         {modo==="liquidacion"&&excedente>0&&<label>Excedente {pesosCaja(excedente)}<select required value={f.destino||""} onChange={e=>set("destino",e.target.value)}><option value="">Seleccionar destino</option><option value="credito">Saldo a favor</option><option value="devolver">Devolución pendiente</option></select></label>}
       </div>
-      {uid&&<small>Saldo a favor: {pesosCaja(saldo?.credito||0)} · Por devolver: {pesosCaja(saldo?.devolver||0)}</small>}
+      {uid&&<div className="caja-saldo"><small>Saldo a favor<strong>{pesosCaja(saldo?.credito||0)}</strong></small><small>Por devolver<strong>{pesosCaja(saldo?.devolver||0)}</strong></small></div>}
       {modo==="liquidacion"&&f.valor&&<small>Anticipo del 50 % hasta el día anterior: {pesosCaja(Number(f.valor)/2)}. Saldo al finalizar la jornada. Cargo según criterio: {pesosCaja(calculado)}. Ya aplicado: {pesosCaja(ficha(r?.id)?.aplicado||0)}.</small>}
       {reparte&&<section><h3>Distribución entre cargos pendientes</h3>{!d.fichas.some(x=>x.userId===uid&&x.cargo>x.aplicado)&&<p>No hay cargos pendientes. Revisa primero la liquidación del arriendo.</p>}
         <div className="campos">{d.fichas.filter(x=>x.userId===uid&&x.cargo>x.aplicado).map(x=><label key={x.id}>{x.fecha} · {desc(x)} · Pendiente {pesosCaja(x.cargo-x.aplicado)}<input aria-label={"Aplicar a "+x.id} type="number" min="0" step="1" max={x.cargo-x.aplicado} value={f.reparto?.[x.id]||""} onChange={e=>set("reparto",{...f.reparto,[x.id]:e.target.value})}/></label>)}</div></section>}
       {modo==="conteo"&&f.valor!==undefined&&<p>Diferencia frente al esperado: {pesosCaja(Number(f.valor)-t.esperado)}</p>}
       {modo==="reverso"&&<p>Asiento a revertir: {tiposCaja[d.movimientos.find(e=>e.id===d.ultimo)?.tipo]} · {d.ultimo}</p>}
       <label>Concepto o justificación (sin datos de pacientes)<input maxLength="240" value={f.motivo||""} onChange={e=>set("motivo",e.target.value)}/></label>
-      <button type="submit">{busy?"Registrando…":"Confirmar asiento"}</button></fieldset></form>}
-      </section><section><h3>Movimientos del día</h3>{!d.movimientos.length&&<p>No hay asientos registrados.</p>}
-        {d.movimientos.slice().reverse().map(e=><details key={e.id} className="renglon"><summary>{tiposCaja[e.tipo]} · {pesosCaja(e.valor??e.inicial??0)} {e.userId&&" · "+nombre(e.userId)} {e.anulado&&" · Reversado"}</summary>
+      <div className="caja-acciones"><button type="submit" disabled={conReserva&&!r}>{busy?"Registrando…":"Confirmar asiento"}</button></div></fieldset></form>}
+      </section><section className="caja-panel" id="caja-panel-movimientos" role="tabpanel" aria-labelledby="caja-tab-movimientos" hidden={panelVisible!=="movimientos"}><h3>Movimientos del día</h3>{!d.movimientos.length&&<div className="caja-vacio"><strong>Sin movimientos registrados</strong>{fecha.split("-").reverse().join("/")}</div>}
+        {d.movimientos.slice().reverse().map(e=><details key={e.id} className={`caja-movimiento ${e.anulado?"":["gasto","entrega","devolucion"].includes(e.tipo)?"salida":e.efectivo||e.transferencia?"ingreso":""}`}><summary><strong>{tiposCaja[e.tipo]}{e.tipo!=="reverso"&&" · "+(e.tipo==="liquidacion"?"Valor reservado ":"")+pesosCaja(e.valor??e.inicial??0)}</strong> {e.anulado&&<span className="status-chip chip-muted">Reversado</span>}<small>{new Date(e.hora).toLocaleTimeString("es-CO",{timeZone:"America/Bogota",hour:"2-digit",minute:"2-digit"})} · {nombre(e.userId||e.actor)}{e.motivo?" · "+e.motivo:""}</small></summary>
           <p>{e.actor} · {new Date(e.hora).toLocaleString("es-CO",{timeZone:"America/Bogota"})} · {e.id}</p>
           {e.motivo&&<p>{e.motivo}</p>}{e.origen&&<p>Revierte: {e.origen}</p>}
           {e.regla&&<p>{reglasCaja[e.regla]} · {e.politica}</p>}
           {e.efectivo!=null&&<p>Efectivo {pesosCaja(e.efectivo)} · Transferencia {pesosCaja(e.transferencia)}</p>}
-          {e.lineas.map(l=><p key={l.ref.id}>{l.ref.fecha} · {l.ref.id} · Cargo {pesosCaja(l.cargo||0)} · Aplicado {pesosCaja(l.aplicado||0)}</p>)}
+          {e.lineas.map(l=><p key={l.ref.id}>{l.ref.fecha} · {l.ref.id} · Cambio de cargo {pesosCaja(l.cargo||0)} · Cambio aplicado {pesosCaja(l.aplicado||0)}</p>)}
         </details>)}</section>
     </>}
   </div>;

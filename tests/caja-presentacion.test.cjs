@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+const ctx=vm.createContext({Intl,JSON,String});
+vm.runInContext(html.slice(html.indexOf('const tiposCaja='),html.indexOf('function exportarCaja(')),ctx);
+const ev={tipo:'caja',nombre:'Operadora PRUEBAS',userId:'valentina',resumen:'Operadora PRUEBAS registró en caja de arriendos: anticipoLibre · 2026-12-01',despues:'{"tipo":"anticipoLibre","fecha":"2026-12-01"}'};
+assert.equal(ctx.textoActividad(ev),'Operadora PRUEBAS · Anticipo sin asignar · Caja del 01/12/2026');
+assert.equal(ctx.textoActividad({...ev,despues:''}),ctx.textoActividad(ev));
+assert.equal(ctx.textoActividad({...ev,despues:'invalido'}),ctx.textoActividad(ev));
+assert.equal(ctx.textoActividad({...ev,despues:'{"tipo":"reverso","fecha":"2026-12-01"}'}),'Operadora PRUEBAS · Reversión de asiento · Caja del 01/12/2026');
+assert.ok(ctx.textoActividad({...ev,despues:'{"tipo":"aplicar"}'}).includes('Aplicación de saldo a favor'));
+assert.equal(ctx.textoActividad({tipo:'reserva',nombre:'Ana',resumen:'movió reserva'}),'Ana movió reserva');
+assert.equal(ctx.textoActividad({tipo:'caja',userId:'id',resumen:'Otro formato',despues:'null'}),'id · Movimiento de caja');
+console.log('OK textos legibles, autor sin repetición, auditoría histórica sin migración, fallback y otros tipos intactos.');

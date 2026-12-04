@@ -50,6 +50,13 @@ Interfaz local verificada: .pruebas/index.html. Para abrirla en este Mac:
 
 open /Users/ramirogasca/Desktop/Psiquilibrium/App/.pruebas/index.html
 
+La copia local incorpora ahora la vista reorganizada en Arriendos, Registrar
+y Movimientos, con resumen compacto, desglose y Actividad legible. Para verla
+basta recargar la pagina ya abierta; no repetir asientos ni autorizaciones.
+Se verifico el cierre del 01/12/2026 contra los registros existentes:
+efectivo esperado 100000, transferencias recibidas 90000, pendientes 0 y
+diferencia 0. La revision fue solo de lectura; no cambio el backend desplegado.
+
 Cuenta operativa ficticia: valentina. Su clave esta en Usuarios!D3 de la hoja
 de pruebas y en .pruebas/accesos.json. No usar credenciales de produccion.
 Para probar desde otro equipo o telefono se necesitara

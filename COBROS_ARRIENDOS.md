@@ -1,5 +1,48 @@
 # Cobros y cuadre diario: piloto sin publicar
 
+## Ajuste visual posterior al piloto manual
+
+La vista ahora separa Arriendos, Registrar y Movimientos. El resumen conserva
+visibles efectivo esperado, transferencias recibidas, pendientes y conteo o
+diferencia; el resto permanece en Desglose de caja y medios de pago.
+Hay estado de caja, botones contextuales, importes aplicados/pendientes por
+reserva y campos progresivos segun operacion y profesional. El historial
+identifica como valor reservado el importe de una liquidacion, sin confundirlo
+con un ingreso ni con el cargo final de una penalizacion.
+
+Actividad presenta los eventos de caja con autor una sola vez, nombres
+legibles y fecha de caja. Interpreta tambien los eventos antiguos sin
+reescribir Auditoria. Otros tipos de actividad conservan su presentacion.
+
+Solo frontend, pruebas y documentacion. No cambia Codigo.js, formulas,
+permisos, CSV, concurrencia, idempotencia, SCRIPT_URL ni frecuencias de polling.
+Las pestanas internas no hacen consultas. Se conserva el formulario al
+cambiar entre ellas, y la recuperacion de una operacion pendiente existente.
+
+Pruebas adicionales:
+
+node tests/caja-presentacion.test.cjs
+node tests/caja.browser.cjs
+node tests/movil.browser.cjs
+
+Cobros se reviso en escritorio, iPhone/Android emulados y 320 px de ancho:
+apertura, liquidacion, abono mixto, respuesta perdida/reintento, exportacion,
+conteo/reversion, navegacion con teclado, filtros de campos y permisos.
+Se corrigio un desbordamiento del ID largo de reversion en 320 px que
+interferia con el area de pulsacion del formulario; la prueba incluye ese caso.
+Tambien pasan los 18 casos anteriores de recuperacion movil y los nueve
+grupos de horarios con 805 comparaciones. Se verificaron capturas.
+La copia local .pruebas/index.html ya tiene el ajuste. Se comprobaron login,
+cuadre historico y Actividad contra el backend de PRUEBAS en escritorio e
+iPhone emulado, solo leyendo; no se modificaron los asientos del piloto.
+No equivale a una prueba en Safari real o telefonos fisicos.
+
+Para revisar, recargar esa misma copia de pruebas. Este ajuste visual no
+necesita clasp push ni un deployment nuevo. El modulo completo sigue sin
+publicarse en produccion y conserva los requisitos de aprobacion descritos
+al final de este documento. Para revertir solo el ajuste, revertir su commit
+de frontend y regenerar la copia local de pruebas; no restaurar hojas.
+
 ## Diagnostico
 
 Se revisaron index.html y Codigo.js: identidad firmada, permisos de la cuenta
