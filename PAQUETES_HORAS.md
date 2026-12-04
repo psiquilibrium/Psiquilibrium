@@ -1,5 +1,22 @@
 # Paquetes de horas de arriendo (sin publicar)
 
+## Publicacion autorizada: 4 de diciembre de 2026
+
+Publicacion en curso por autorizacion expresa de Ramiro. Punto anterior:
+main/origin 6c1d7b8, backend de produccion version 38 (Cobros y cuadre diario).
+Se descargo el codigo de esa version a
+/private/tmp/psiquilibrium-publicacion-paquetes-20261204 antes de subir cambios.
+La hoja vinculada al proyecto se verifico mediante projects.get. Su copia
+de respaldo completa se creo en Drive, sin modificar la original:
+https://docs.google.com/spreadsheets/d/1GxscXizuNdQSh0tlAtoA1mUQW58_pNzLq6qXK6G3brs/edit
+Lectura posterior confirma archivo nativo, shared=false y solo propietario.
+
+Verificacion final: sintaxis, paquetes backend, caja backend, horarios,
+presentacion, paquetes navegador y caja navegador aprobados. Las pruebas
+de navegador usan datos simulados en escritorio, iPhone 13, Pixel 5 y ancho
+320/compacto; no equivalen a telefonos fisicos. Se mantiene la limitacion
+de conexion descrita abajo. No se importan saldos ni escriben cobros reales.
+
 ## Diagnostico e integracion
 
 Antes de este cambio, cajaPreparar(liquidacion) establecia un cargo monetario
