@@ -2367,7 +2367,8 @@ function App(){
     </div>
   );
 }
-const tiposCaja={apertura:"Apertura de caja",liquidacion:"Liquidación de reserva",prorroga:"Prórroga hasta las 15:00",anticipo:"Anticipo",anticipoLibre:"Anticipo sin asignar",abono:"Abono",pago:"Pago completo",deuda:"Deuda sin reserva",creditoInicial:"Saldo a favor de apertura",aplicar:"Aplicar saldo a favor",devolucion:"Devolución realizada",paquete:"Compra de paquete",otroIngreso:"Otro cobro de arriendo",gasto:"Gasto en efectivo",entrega:"Entrega o retiro de efectivo",conteo:"Conteo final",reverso:"Revertir último asiento"};
+const tiposCaja={apertura:"Apertura de caja",liquidacion:"Liquidación de reserva",prorroga:"Prórroga hasta las 15:00",anticipo:"Anticipo",anticipoLibre:"Anticipo sin asignar",abono:"Abono",pago:"Pago completo",deuda:"Deuda sin reserva",creditoInicial:"Saldo a favor de apertura",aplicar:"Aplicar saldo a favor",devolucion:"Devolución realizada",paquete:"Compra de paquete",otroIngreso:"Otro cobro de arriendo",gasto:"Gasto en efectivo",entrega:"Entrega o retiro de efectivo",conteo:"Conteo final",reverso:"Revertir último movimiento"};
+const accionesCaja={apertura:"Abrir caja",liquidacion:"Confirmar liquidación",prorroga:"Registrar prórroga",anticipo:"Registrar anticipo",anticipoLibre:"Registrar anticipo",abono:"Registrar abono",pago:"Registrar pago",deuda:"Registrar deuda",creditoInicial:"Registrar saldo a favor",aplicar:"Aplicar saldo a favor",devolucion:"Registrar devolución",paquete:"Registrar cobro de paquete",otroIngreso:"Registrar cobro",gasto:"Registrar gasto",entrega:"Registrar entrega",conteo:"Confirmar conteo",reverso:"Revertir movimiento"};
 const reglasCaja={ordinaria:"Arriendo ordinario",oportuna:"Cancelación oportuna",tardia:"Cancelación tardía",inasistencia:"Inasistencia",liberada:"Sin confirmación: liberar sin cobro",exenta:"Exención por emergencia"};
 const pesosCaja=n=>n==null?"Sin registrar":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(n);
 const totalesCaja={base:"Base objetivo",inicial:"Apertura real",efectivo:"Cobros en efectivo",transferencia:"Cobros por transferencia",gastos:"Gastos en efectivo",entregas:"Entregas y retiros",devolucionEfectivo:"Devuelto en efectivo",devolucionTransferencia:"Devuelto por transferencia",esperado:"Efectivo esperado",conteo:"Efectivo contado",diferencia:"Diferencia",pendiente:"Deuda acumulada al día"};
@@ -2377,7 +2378,7 @@ function textoActividad(ev){
   let datos={};try{datos=JSON.parse(ev.despues||"{}");}catch{}
   const legado=String(ev.resumen||"").split(" registró en caja de arriendos: ")[1]?.split(" · ");
   const tipo=datos?.tipo||legado?.[0],fecha=datos?.fecha||legado?.[1];
-  const nombres={...tiposCaja,aplicar:"Aplicación de saldo a favor",reverso:"Reversión de asiento"};
+  const nombres={...tiposCaja,aplicar:"Aplicación de saldo a favor",reverso:"Reversión de movimiento"};
   return [autor,nombres[tipo]||"Movimiento de caja",fecha&&`Caja del ${String(fecha).split("-").reverse().join("/")}`].filter(Boolean).join(" · ");
 }
 const gruposCaja=[
@@ -2445,7 +2446,7 @@ function CuadreDiario({token,actor,users}){
       const result=await api({...packet,token,action:"registrarCuadre"});
       if(result.ok||result.rechazado)guardarPend(null);
       if(!vivo.current)return;
-      if(result.ok){setMsg("Asiento registrado.");setF({tipo:"liquidacion"});releer(n=>n+1);}
+      if(result.ok){setMsg("Movimiento registrado.");setF({tipo:"liquidacion"});releer(n=>n+1);}
       else if(!result.rechazado)setError(result.error==="No autorizado"?"La sesión venció. Ingresa de nuevo con la misma cuenta y verifica la operación.":result.error);
       else {setMsg(result.error||"Movimiento rechazado.");releer(n=>n+1);}
     }catch{if(vivo.current)setError("No se confirmó el resultado. Verifica la misma operación sin volver a ingresarla.");}
@@ -2465,7 +2466,7 @@ function CuadreDiario({token,actor,users}){
     const detalle=[tiposCaja[modo],fecha,uid&&nombre(uid),conReserva&&desc(r),modo==="liquidacion"&&("Cargo: "+pesosCaja(calculado)),
       conMedio&&("Efectivo: "+pesosCaja(b.efectivo)+" · Transferencia: "+pesosCaja(b.transferencia)),
       modo==="apertura"&&("Inicial: "+pesosCaja(b.inicial)),necesitaValor&&pesosCaja(b.valor),modo==="aplicar"&&pesosCaja(b.reparto.reduce((s,l)=>s+l.importe,0)),b.motivo].filter(Boolean).join("\n");
-    if(window.confirm("¿Confirmar este asiento?\n"+detalle))enviar({operationId:createOperationId(),version:d.version,asiento:b});
+    if(window.confirm("¿Confirmar este movimiento?\n"+detalle))enviar({operationId:createOperationId(),version:d.version,asiento:b});
   }
   const numero=(k,titulo,def="",required=true)=><label>{titulo}<input type="number" min="0" step="1" max="99999999999" required={required} value={f[k]??def} onChange={e=>set(k,e.target.value)}/></label>;
   return <div className="caja">
@@ -2519,9 +2520,9 @@ function CuadreDiario({token,actor,users}){
       {reparte&&<section><h3>Distribución entre cargos pendientes</h3>{!d.fichas.some(x=>x.userId===uid&&x.cargo>x.aplicado)&&<p>No hay cargos pendientes. Revisa primero la liquidación del arriendo.</p>}
         <div className="campos">{d.fichas.filter(x=>x.userId===uid&&x.cargo>x.aplicado).map(x=><label key={x.id}>{x.fecha} · {desc(x)} · Pendiente {pesosCaja(x.cargo-x.aplicado)}<input aria-label={"Aplicar a "+x.id} type="number" min="0" step="1" max={x.cargo-x.aplicado} value={f.reparto?.[x.id]||""} onChange={e=>set("reparto",{...f.reparto,[x.id]:e.target.value})}/></label>)}</div></section>}
       {modo==="conteo"&&f.valor!==undefined&&<p>Diferencia frente al esperado: {pesosCaja(Number(f.valor)-t.esperado)}</p>}
-      {modo==="reverso"&&<p>Asiento a revertir: {tiposCaja[d.movimientos.find(e=>e.id===d.ultimo)?.tipo]} · {d.ultimo}</p>}
+      {modo==="reverso"&&<p>Movimiento a revertir: {tiposCaja[d.movimientos.find(e=>e.id===d.ultimo)?.tipo]} · {d.ultimo}</p>}
       <label>Concepto o justificación (sin datos de pacientes)<input maxLength="240" value={f.motivo||""} onChange={e=>set("motivo",e.target.value)}/></label>
-      <div className="caja-acciones"><button type="submit" disabled={conReserva&&!r}>{busy?"Registrando…":"Confirmar asiento"}</button></div></fieldset></form>}
+      <div className="caja-acciones"><button type="submit" disabled={conReserva&&!r}>{busy?"Registrando…":accionesCaja[modo]||"Registrar movimiento"}</button></div></fieldset></form>}
       </section><section className="caja-panel" id="caja-panel-movimientos" role="tabpanel" aria-labelledby="caja-tab-movimientos" hidden={panelVisible!=="movimientos"}><h3>Movimientos del día</h3>{!d.movimientos.length&&<div className="caja-vacio"><strong>Sin movimientos registrados</strong>{fecha.split("-").reverse().join("/")}</div>}
         {d.movimientos.slice().reverse().map(e=><details key={e.id} className={`caja-movimiento ${e.anulado?"":["gasto","entrega","devolucion"].includes(e.tipo)?"salida":e.efectivo||e.transferencia?"ingreso":""}`}><summary><strong>{tiposCaja[e.tipo]}{e.tipo!=="reverso"&&" · "+(e.tipo==="liquidacion"?"Valor reservado ":"")+pesosCaja(e.valor??e.inicial??0)}</strong> {e.anulado&&<span className="status-chip chip-muted">Reversado</span>}<small>{new Date(e.hora).toLocaleTimeString("es-CO",{timeZone:"America/Bogota",hour:"2-digit",minute:"2-digit"})} · {nombre(e.userId||e.actor)}{e.motivo?" · "+e.motivo:""}</small></summary>
           <p>{e.actor} · {new Date(e.hora).toLocaleString("es-CO",{timeZone:"America/Bogota"})} · {e.id}</p>

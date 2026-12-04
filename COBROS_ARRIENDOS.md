@@ -18,6 +18,9 @@ Solo frontend, pruebas y documentacion. No cambia Codigo.js, formulas,
 permisos, CSV, concurrencia, idempotencia, SCRIPT_URL ni frecuencias de polling.
 Las pestanas internas no hacen consultas. Se conserva el formulario al
 cambiar entre ellas, y la recuperacion de una operacion pendiente existente.
+El boton de confirmacion nombra la accion seleccionada (Registrar abono,
+Confirmar liquidacion, Confirmar conteo, Revertir movimiento, etc.). El mensaje
+general es Movimiento registrado. Los IDs y payloads internos no cambian.
 
 Pruebas adicionales:
 
