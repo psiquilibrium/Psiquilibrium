@@ -384,6 +384,13 @@ async function api(params,{timeoutMs=WRITE_TIMEOUT_MS,signal=null}={}){
       catch{throw apiError("server","El servidor devolvió una respuesta inválida");}
     })();
     const data=await Promise.race([request,interrupted]);
+    const caja=action==="getCuadre"||action==="registrarCuadre"||action==="getAuditoria";
+    const sinSesion=data.ok===false&&data.error==="No autorizado";
+    const revocados={
+      ...(data.gestionaCobros===false||(caja&&sinSesion)?{gestionaCobros:false}:{}),
+      ...(data.gestionaJornadasEspeciales===false?{gestionaJornadasEspeciales:false}:{})
+    };
+    if(Object.keys(revocados).length)window.dispatchEvent(new CustomEvent("agenda:permisos-revocados",{detail:{token:params.token,revocados}}));
     recordMetric(`api:${action}`,startedAt,data.ok===false?"error":"ok",data.performanceMs);
     return data;
   }catch(err){
@@ -496,7 +503,26 @@ function App(){
   const canCreateForOthers=isAdmin||isAssistant;
   const canManageBlocks=isAdmin||isAssistant;
   const canManageSpecial=currentUser?.gestionaJornadasEspeciales===true;
-  const canManageCash=isAdmin||(isAssistant&&currentUser?.id==="valentina");
+  const canManageCash=currentUser?.gestionaCobros??isAdmin;
+  useEffect(()=>{
+    if(!token)return;
+    const recibir=({detail})=>{
+      if(detail.token!==token)return;
+      setCurrentUser(user=>user?{...user,...detail.revocados}:user);
+      if(detail.revocados.gestionaCobros===false){
+        setAuditoria(items=>items.filter(ev=>ev.tipo!=="caja"));
+        setActividadFiltros(f=>f.tipo==="caja"?{...f,tipo:"todos"}:f);
+        setView(v=>v==="caja"?"consolidada":v);
+        if(view==="caja")setError("Ya no tienes acceso a Cobros y Paquetes.");
+      }
+      try{
+        const saved=readStoredSession();
+        if(saved?.tok===token)writeStoredSession({...saved,user:{...saved.user,...detail.revocados}});
+      }catch{}
+    };
+    window.addEventListener("agenda:permisos-revocados",recibir);
+    return()=>window.removeEventListener("agenda:permisos-revocados",recibir);
+  },[token,view]);
   const canManageSchedule=item=>!tocaJornadaEspecial(item)||canManageSpecial;
   const canEditReserva=item=>!!item&&canManageSchedule(item)&&(canOperateReservations||currentUser?.id===item.userId);
   const canDeleteReserva=item=>!!item&&item.estado==="cancelada"&&canDeleteCancelledReservations&&canManageSchedule(item);
@@ -556,7 +582,19 @@ function App(){
   useEffect(()=>{
     recordMetric("app:apertura",window.__psiqBootStarted||0,"lista");
     const saved=readStoredSession();
-    if(saved){const{user,tok,users}=saved;setCurrentUser(user);setToken(tok);setAllUsers(users);setScreen("app");}
+    if(!saved)return;
+    const {user,tok,users}=saved;
+    setCurrentUser(user);setToken(tok);setAllUsers(users);setScreen("app");
+    // Upgrade sessions saved before permissions were included, without involving agenda polling.
+    if(typeof user.gestionaCobros!=="boolean"){
+      const ac=new AbortController();
+      api({action:"getSesionPermisos",token:tok},{timeoutMs:READ_TIMEOUT_MS,signal:ac.signal}).then(d=>{
+        if(!d.ok||readStoredSession()?.tok!==tok)return;
+        const updated={...user,...d.user};
+        setCurrentUser(updated);writeStoredSession({...saved,user:updated});
+      }).catch(()=>{});
+      return()=>ac.abort();
+    }
   },[]);
 
   useEffect(()=>{
@@ -734,7 +772,7 @@ function App(){
     try{
       const d=await api({action:"getAuditoria",token,limit:100},{timeoutMs:READ_TIMEOUT_MS});
       if(d.ok)setAuditoria(d.eventos||[]);
-      else setAuditoriaError(d.error||"No se pudo cargar actividad.");
+      else {setAuditoria([]);setAuditoriaError(d.error||"No se pudo cargar actividad.");}
     }catch(err){setAuditoriaError(requestErrorMessage(err,"cargar la actividad"));}
     setAuditoriaLoading(false);
   },[token]);
@@ -933,7 +971,7 @@ function App(){
   };
   const validarHorarioLocal=(fecha,fi,dur)=>{
     if(!canManageSchedule({fecha,franja:fi,duracion:dur})){
-      setError("Jornada de gestión exclusiva de administradores y Valentina.");return false;
+      setError("No tienes permiso para gestionar horarios especiales.");return false;
     }
     if(!horarioAgendaValido(fecha,fi,dur)){
       setError("El horario completo debe caber en una sola jornada y respetar sus intervalos, sin atravesar el descanso.");return false;
@@ -1286,7 +1324,8 @@ function App(){
   };
 
   const openEditarUsuario=usuario=>{
-    setUsuarioForm({id:usuario.id,nombre:usuario.nombre,rol:usuario.rol,correo:usuario.correo||"",activo:usuario.activo,password:""});
+    setUsuarioForm({id:usuario.id,nombre:usuario.nombre,rol:usuario.rol,correo:usuario.correo||"",activo:usuario.activo,password:"",
+      gestionaCobros:usuario.gestionaCobros===true,gestionaJornadasEspeciales:usuario.gestionaJornadasEspeciales===true});
     setUsuarioModal({mode:"editar"});
   };
 
@@ -1468,7 +1507,7 @@ function App(){
 
       return(
         <td
-          rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión: administradores y Valentina":undefined}
+          rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión con permiso":undefined}
           className={`agenda-cell ${cellState} ${layout.especial?"special":""} ${syncing?"syncing":""}`}
           onClick={()=>openCell(ci,fecha,fi)}
           draggable={!!(canDragR||canDragB)}
@@ -1554,7 +1593,7 @@ function App(){
     const cellState=r?(cancelled?"cancelled":"reserved"):blocked?"blocked":"available";
 
     return(
-      <td rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión: administradores y Valentina":undefined}
+      <td rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión con permiso":undefined}
         className={`agenda-cell ${cellState} ${layout.especial?"special":""} ${syncing?"syncing":""}`} onClick={()=>openCell(cons,fecha,fi)}
         draggable={!!(canDragR||canDragB)}
         onDragStart={canDragR?e=>onDragStart(e,"reserva",r.id):canDragB?e=>onDragStart(e,"bloqueo",bloqueo.id):undefined}
@@ -1669,6 +1708,7 @@ function App(){
         ?"No hay reservas en ese rango con esos filtros."
         :"No hay reservas que coincidan con esos filtros.";
   const eventosActividad=auditoria.filter(ev=>{
+    if(ev.tipo==="caja"&&!canManageCash)return false;
     if(actividadFiltros.tipo!=="todos"&&ev.tipo!==actividadFiltros.tipo)return false;
     if(actividadFiltros.accion!=="todas"&&ev.accion!==actividadFiltros.accion)return false;
     const ts=new Date(String(ev.timestamp||"").replace(" ","T"));
@@ -1745,7 +1785,7 @@ function App(){
       </section>}
 
       {["consolidada","semana","todos"].includes(view)&&<>
-        <div className="special-label" style={{marginBottom:10}}>Sábado 07:00–08:00 y 12:00–18:00; domingo · Gestión: administradores y Valentina</div>
+        <div className="special-label" style={{marginBottom:10}}>Sábado 07:00–08:00 y 12:00–18:00; domingo · Gestión con permiso</div>
         {reservasAnteriores.length>0&&<details style={{marginBottom:12,borderBottom:"1px solid var(--border)",paddingBottom:10}}>
           <summary style={{fontSize:12,cursor:"pointer",padding:"6px 0"}}>Horarios anteriores conservados ({reservasAnteriores.length})</summary>
           {reservasAnteriores.map(r=><div key={r.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"8px 0",borderTop:"1px solid var(--border)"}}>
@@ -1806,7 +1846,7 @@ function App(){
                         const cellState=r?(cancelled?"cancelled":"reserved"):blocked?"blocked":"available";
                         return(
                           <td key={`${di}-${ci}`}
-                            rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión: administradores y Valentina":undefined}
+                            rowSpan={layout.rowSpan} title={layout.especial?"Jornada especial · Gestión con permiso":undefined}
                             className={`agenda-cell ${cellState} ${layout.especial?"special":""} ${syncing?"syncing":""}`}
                             onClick={()=>openCell(ci,fecha,fi)}
                             draggable={!!(canDragR||canDragB)}
@@ -1914,7 +1954,7 @@ function App(){
                 </div>
                 <div className="list-actions">
                   {!cancelled&&canEditReserva(r)&&<button onClick={()=>handleEstado(r.id,"cancelada")} disabled={syncing} style={{fontSize:11,color:"var(--danger)",background:"var(--danger-bg)",border:"1px solid #f5c6c0"}}>✗ Cancelar</button>}
-                  {tocaJornadaEspecial(r)&&<span className="special-label">Gestión: administradores y Valentina</span>}
+                  {tocaJornadaEspecial(r)&&<span className="special-label">Jornada especial · Gestión con permiso</span>}
                   <button onClick={()=>openReserva(r)} style={{fontSize:11}}>Detalle</button>
                   {canDeleteReserva(r)&&<button onClick={()=>handleDelete(r.id)} disabled={syncing} style={{fontSize:11,color:"var(--muted)",background:"#f5f5f5",border:"1px solid #ddd"}}>🗑 Eliminar</button>}
                 </div>
@@ -2221,6 +2261,13 @@ function App(){
               <option value="socio">Socio</option>
               <option value="admin">Admin</option>
             </select>
+            {usuarioModal.mode==="editar"&&usuarioForm.rol==="asistente"&&<fieldset style={{margin:"0 0 12px",border:"1px solid var(--border)"}}>
+              <legend>Permisos de recepción</legend>
+              {[["gestionaCobros","Gestionar Cobros y Paquetes"],["gestionaJornadasEspeciales","Gestionar horarios especiales"]].map(([clave,titulo])=><label key={clave} style={{display:"flex",alignItems:"center",gap:8,minHeight:36}}>
+                <input type="checkbox" checked={usuarioForm[clave]===true} onChange={e=>setUsuarioForm(f=>({...f,[clave]:e.target.checked}))} style={{width:18,height:18,flexShrink:0}}/>
+                {titulo}
+              </label>)}
+            </fieldset>}
             <label style={s.label}>Correo (opcional)</label>
             <input type="email" value={usuarioForm.correo} onChange={e=>setUsuarioForm(f=>({...f,correo:e.target.value}))} autoCapitalize="none" style={{marginBottom:12}}/>
             <label style={s.label}>{usuarioModal.mode==="nuevo"?"Contraseña":"Nueva contraseña (dejar vacía para conservar)"}</label>
@@ -2245,7 +2292,7 @@ function App(){
               <div style={{fontWeight:600,fontSize:15,marginBottom:4,color:"var(--navy)"}}>Nueva reserva</div>
               <div style={{...s.muted,marginBottom:16}}>{CONS[modal.consultorio]} · {DIAS_FULL[weekDates.findIndex(d=>dateKey(d)===modal.fecha)]||modal.fecha}</div>
               {mostrarAvisoFinAno&&fechaConRecordatorioFinAno(modal.fecha)&&<p className="year-end-reminder" role="note" aria-label="Recordatorio de fin de año">Cierre del 23 de diciembre de 2026 al 2 de enero de 2027. Reapertura: lunes 4 de enero de 2027. Regreso de Valentina: lunes 11 de enero de 2027.</p>}
-              {tocaJornadaEspecial({fecha:modal.fecha,franja:Number(form.franjaInicio),duracion:(Number(form.franjaFin)-Number(form.franjaInicio))*30})&&<div className="special-label" style={{marginBottom:8}}>Jornada especial · Gestión: administradores y Valentina</div>}
+              {tocaJornadaEspecial({fecha:modal.fecha,franja:Number(form.franjaInicio),duracion:(Number(form.franjaFin)-Number(form.franjaInicio))*30})&&<div className="special-label" style={{marginBottom:8}}>Jornada especial · Gestión con permiso</div>}
               {canCreateForOthers&&(<><label style={s.label}>Profesional</label>
                 <select value={form.profesionalId} onChange={e=>setForm(f=>({...f,profesionalId:e.target.value}))} style={{marginBottom:12}}>
                   <option value="">— Seleccionar —</option>
@@ -2277,7 +2324,7 @@ function App(){
                   :<span style={{fontSize:11,background:"var(--success-bg)",color:"var(--success)",padding:"2px 8px",borderRadius:6}}>Confirmada</span>}
               </div>
               <div style={{...s.muted,marginBottom:12}}>{CONS[modal.reserva.consultorio]} · {modal.reserva.fecha} · {horaFranja(modal.reserva.franja)} – {horaFranja(modal.reserva.franja+modal.reserva.duracion/30)}</div>
-              {tocaJornadaEspecial(modal.reserva)&&<div className="special-label" style={{marginBottom:8}}>Jornada especial · Gestión: administradores y Valentina</div>}
+              {tocaJornadaEspecial(modal.reserva)&&<div className="special-label" style={{marginBottom:8}}>Jornada especial · Gestión con permiso</div>}
               {!horarioAgendaValido(modal.reserva.fecha,modal.reserva.franja,modal.reserva.duracion)&&<div style={{...s.muted,marginBottom:8}}>Horario anterior conservado. Un cambio de duración o destino debe ajustarse a las jornadas actuales.</div>}
               <div style={{fontSize:13,marginBottom:4}}><span style={{color:"var(--muted)"}}>Profesional: </span>{getUserDisplay(modal.reserva.userId)}</div>
               {modal.reserva.tipo==="preestablecida"&&<div style={{fontSize:12,background:"var(--cyan-light)",color:"var(--navy)",padding:"3px 8px",borderRadius:6,marginBottom:8,display:"inline-block"}}>Reserva fija</div>}

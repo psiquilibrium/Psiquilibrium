@@ -9,9 +9,12 @@ const SHEET_AUDITORIA = "Auditoria";
 const SHEET_OPERACIONES = "Operaciones";
 const NOMBRES_CONSULTORIOS = ["Consultorio 1","Consultorio 2","Consultorio 3","Consultorio 4"];
 const ROLES_USUARIO = ["admin", "socio", "asistente", "profesional"];
-const VALENTINA_USER_ID = "valentina";
 const SESSION_SIGNING_PROPERTY = "agendaSessionSigningKey_v1";
 const USER_HEADERS = ["id", "nombre", "rol", "contraseña", "correo", "activo"];
+const PERMISOS_RECEPCION = [
+  { clave: "gestionaCobros", titulo: "Gestionar Cobros y Paquetes", columna: 7 },
+  { clave: "gestionaJornadasEspeciales", titulo: "Gestionar horarios especiales", columna: 8 }
+];
 const CACHE_AGENDA_PREFIX = "agenda_v1_";
 const OPERATION_RETENTION_DAYS = 180;
 const INTEGRITY_DETAIL_LIMIT = 300;
@@ -40,6 +43,7 @@ function handle(e) {
     if (!validarToken(token)) return respMedida({ ok: false, error: "No autorizado" }, action, startedAt);
 
     switch (action) {
+      case "getSesionPermisos":        return resp(actorAgendaVerificado(token));
       case "getAgenda":              return respMedida(getAgenda(merged), action, startedAt);
       case "getAgendaVersion":       return respMedida(getAgendaVersion(merged), action, startedAt);
       case "getReservas":            return respMedida(getReservas(token), action, startedAt);
@@ -169,11 +173,11 @@ function usuarioEstaActivo(value) {
 }
 
 function usuarioPublico(usuario) {
-  return { id: usuario.id, nombre: usuario.nombre, rol: usuario.rol, gestionaJornadasEspeciales: usuarioGestionaEspeciales(usuario) };
-}
-
-function usuarioGestionaEspeciales(usuario) {
-  return usuario.rol === "admin" || (usuario.id === VALENTINA_USER_ID && usuario.rol === "asistente");
+  const user = { id: usuario.id, nombre: usuario.nombre, rol: usuario.rol };
+  for (const { clave } of PERMISOS_RECEPCION) {
+    user[clave] = usuario.rol === "admin" || (usuario.rol === "asistente" && usuario[clave] === true);
+  }
+  return user;
 }
 
 function firmaTokenAgenda(payload, key) {
@@ -210,10 +214,10 @@ function actorAgendaVerificado(token) {
   const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
   const matches = registro.porId[normalizarUserId(solicitado.id)] || [];
   if (matches.length !== 1 || matches[0].id !== solicitado.id || !matches[0].activo) {
-    return { ok: false, error: "La cuenta no está disponible. Ingresa de nuevo o consulta con administración." };
+    return { ok: false, error: "La cuenta no está disponible. Ingresa de nuevo o consulta con administración.", gestionaCobros: false, gestionaJornadasEspeciales: false };
   }
   const user = usuarioPublico(matches[0]);
-  return { ok: true, user, especiales: tokenAgendaFirmadoValido(token) && usuarioGestionaEspeciales(user) };
+  return { ok: true, user, especiales: user.gestionaJornadasEspeciales };
 }
 
 function jornadasAgenda(fecha) {
@@ -238,7 +242,7 @@ function tocaJornadaEspecial(fecha, franja, duracion) {
 
 function permisoJornadaAgenda(actor, fecha, franja, duracion) {
   if (tocaJornadaEspecial(fecha, franja, duracion) && !actor.especiales) {
-    return { ok: false, error: "Esta jornada es de gestión exclusiva de administradores y Valentina. Si tienes ese permiso, cierra sesión e ingresa nuevamente." };
+    return { ok: false, error: "No tienes permiso para gestionar horarios especiales.", gestionaJornadasEspeciales: false };
   }
   return { ok: true };
 }
@@ -293,6 +297,10 @@ function leerRegistroUsuarios(ss) {
       activo: tieneActivo ? usuarioEstaActivo(row[5]) : true
     };
     usuario.idKey = normalizarUserId(usuario.id);
+    for (const { clave, columna } of PERMISOS_RECEPCION) {
+      usuario[clave] = headers[columna - 1] === clave.toLowerCase() &&
+        String(row[columna - 1]).trim().toLowerCase() === "true";
+    }
     usuario.nombreKey = normalizarNombre(usuario.nombre);
     usuario.correoKey = normalizarCorreo(usuario.correo);
     result.usuarios.push(usuario);
@@ -348,12 +356,13 @@ function ensureUsuariosExtendedSchema(sheet) {
 }
 
 function usuarioAudit(usuario) {
-  return usuario ? { id: usuario.id, nombre: usuario.nombre, rol: usuario.rol, activo: usuario.activo } : null;
+  return usuario ? { id: usuario.id, nombre: usuario.nombre, rol: usuario.rol, activo: usuario.activo,
+    ...Object.fromEntries(PERMISOS_RECEPCION.map(({clave}) => [clave, usuario[clave] === true])) } : null;
 }
 
 function getUsuariosAdmin(token) {
-  const actor = getUserFromToken(token);
-  if (actor.rol !== "admin") return { ok: false, error: "Solo admin" };
+  const {user: actor} = actorAgendaVerificado(token);
+  if (actor?.rol !== "admin") return { ok: false, error: "Solo admin" };
   const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
   return {
     ok: true,
@@ -384,8 +393,8 @@ function validarDatosUsuario(body, creando) {
 
 function crearUsuario(body, token) {
   return withWriteLock(function() {
-    const actor = getUserFromToken(token);
-    if (actor.rol !== "admin") return { ok: false, error: "Solo admin" };
+    const {user: actor} = actorAgendaVerificado(token);
+    if (actor?.rol !== "admin") return { ok: false, error: "Solo admin" };
     const validacion = validarDatosUsuario(body, true);
     if (!validacion.ok) return validacion;
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -411,8 +420,8 @@ function crearUsuario(body, token) {
 
 function editarUsuario(body, token) {
   return withWriteLock(function() {
-    const actor = getUserFromToken(token);
-    if (actor.rol !== "admin") return { ok: false, error: "Solo admin" };
+    const {user: actor} = actorAgendaVerificado(token);
+    if (actor?.rol !== "admin") return { ok: false, error: "Solo admin" };
     const validacion = validarDatosUsuario(body, false);
     if (!validacion.ok) return validacion;
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -427,9 +436,22 @@ function editarUsuario(body, token) {
     const correoMatches = datos.correo ? (registro.porCorreo[normalizarCorreo(datos.correo)] || []).filter(u => u.fila !== actual.fila) : [];
     if (correoMatches.length) return { ok: false, error: `El correo "${datos.correo}" ya está registrado.` };
     const despues = { ...actual, nombre: datos.nombre, rol: datos.rol, correo: datos.correo, activo: datos.activo };
+    for (const {clave} of PERMISOS_RECEPCION) {
+      despues[clave] = datos.rol === "asistente" &&
+        (body[clave] === undefined ? actual[clave] : body[clave] === true || body[clave] === "true");
+    }
+    const permisosCambiados = PERMISOS_RECEPCION.filter(({clave}) => actual[clave] !== despues[clave]);
     const passwordCambia = datos.password.trim() && actual.password !== datos.password;
     const sinCambios = actual.nombre === despues.nombre && actual.rol === despues.rol && actual.correo === despues.correo && actual.activo === despues.activo && !passwordCambia;
-    if (sinCambios) return { ok: true, idempotent: true, usuario: usuarioAudit(actual) };
+    if (sinCambios && !permisosCambiados.length) return { ok: true, idempotent: true, usuario: usuarioAudit(actual) };
+    for (const {clave, columna} of permisosCambiados) {
+      const celdas = registro.sheet.getRange(1, columna, registro.sheet.getLastRow(), 1).getValues();
+      const encabezado = String(celdas[0][0] || "").trim().toLowerCase();
+      if (encabezado !== clave.toLowerCase() &&
+          (encabezado || celdas.slice(1).some(([v]) => v !== ""))) {
+        return { ok: false, error: `La columna ${columna} de Usuarios está ocupada; no se cambió el usuario.` };
+      }
+    }
     ensureUsuariosExtendedSchema(registro.sheet);
     registro.sheet.getRange(actual.fila, 2, 1, 2).setValues([[datos.nombre, datos.rol]]);
     if (passwordCambia) registro.sheet.getRange(actual.fila, 4).setValue(datos.password);
@@ -441,7 +463,25 @@ function editarUsuario(body, token) {
     if (actual.correo !== despues.correo) cambios.push("actualizó el correo");
     if (passwordCambia) cambios.push("actualizó la contraseña");
     const accion = actual.activo !== despues.activo ? (despues.activo ? "activar" : "desactivar") : "editar";
-    registrarAuditoria(actor, accion, "usuario", actual.id, `actualizó usuario ${despues.nombre} · ID ${actual.id} · ${cambios.join(" · ")}`, usuarioAudit(actual), usuarioAudit(despues));
+    let auditoriaPendiente = false;
+    for (const {clave, titulo, columna} of permisosCambiados) {
+      registro.sheet.getRange(1, columna).setValue(clave);
+      const celda = registro.sheet.getRange(actual.fila, columna);
+      celda.setValue(despues[clave]);
+      const auditado = registrarAuditoria(actor, "editar", "usuario", actual.id,
+        `${despues[clave] ? "concedió" : "retiró"} «${titulo}» · ID ${actual.id}`,
+        { [clave]: actual[clave] }, { [clave]: despues[clave] });
+      if (!auditado) {
+        // Do not leave a grant without a record, or restore revoked access on failure.
+        if (despues[clave]) {
+          celda.setValue(false);
+          despues[clave] = false;
+        }
+        auditoriaPendiente = true;
+      }
+    }
+    if (!sinCambios) registrarAuditoria(actor, accion, "usuario", actual.id, `actualizó usuario ${despues.nombre} · ID ${actual.id} · ${cambios.join(" · ")}`, usuarioAudit(actual), usuarioAudit(despues));
+    if (auditoriaPendiente) return { ok: false, error: "No se pudo registrar un cambio de permisos en Actividad. Actualiza Usuarios y revisa los cambios aplicados." };
     return { ok: true, usuario: usuarioAudit(despues), avisoNombre: (registro.porNombre[normalizarNombre(datos.nombre)] || []).filter(u => u.fila !== actual.fila).length ? "Ya existe otro usuario con el mismo nombre. Sus IDs los mantienen separados." : "" };
   });
 }
@@ -813,17 +853,17 @@ function registrarAuditoriaUnaVez(user, accion, tipo, elementoId, resumen, antes
 }
 
 function getAuditoria(body, token) {
-  const user = getUserFromToken(token);
-  if (!puedeVerAuditoria(user)) return { ok: false, error: "Sin permiso" };
+  const actor = actorAgendaVerificado(token);
+  const verCaja = cajaAutorizada(actor);
+  if (!actor.ok || !puedeVerAuditoria(actor.user)) return { ok: false, error: "Sin permiso", gestionaCobros: false };
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ensureAuditoriaSheet(ss);
 
   const limit = Math.min(Math.max(Number(body.limit || 100), 1), 200);
   const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return { ok: true, eventos: [] };
+  if (lastRow < 2) return { ok: true, eventos: [], gestionaCobros: verCaja };
   const startRow = Math.max(2, lastRow - limit + 1);
   const data = sheet.getRange(startRow, 1, lastRow - startRow + 1, 10).getValues();
-  const verCaja = data.some(row=>row[5]==="caja") && cajaAutorizada(actorAgendaVerificado(token));
   const eventos = data.reverse().filter(row=>row[5]!=="caja" || verCaja).map(row => ({
     timestamp: row[0] instanceof Date ? Utilities.formatDate(row[0], Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss") : String(row[0] || ""),
     userId: String(row[1] || ""),
@@ -836,7 +876,7 @@ function getAuditoria(body, token) {
     antes: String(row[8] || ""),
     despues: String(row[9] || "")
   }));
-  return { ok: true, eventos };
+  return { ok: true, eventos, gestionaCobros: verCaja };
 }
 
 function reservaAuditFromRow(row) {
@@ -2219,7 +2259,8 @@ function bloqueoAplicaEnRango(fechaBloqueo, desde, hasta) {
 const CAJA_HOJA = "CajaArriendos";
 const CAJA_COLUMNAS = ["operationId","huella","asientoJSON"];
 const CAJA_POLITICA = "Arriendos v1: anticipo 50% hasta día anterior; saldo al finalizar; cancelación 14:00, prórroga 15:00 Bogotá; tardía o inasistencia 50%.";
-function cajaAutorizada(actor){return actor.ok&&(actor.user.rol==="admin"||(actor.user.rol==="asistente"&&actor.user.id===VALENTINA_USER_ID));}
+function cajaAutorizada(actor){return actor.ok&&actor.user.gestionaCobros;}
+function cajaSinPermiso(){return {ok:false,error:"Sin permiso para la caja de arriendos.",gestionaCobros:false};}
 function cajaExigir(condicion,mensaje){if(!condicion)throw new Error(mensaje);}
 function cajaPesos(v){
   cajaExigir(typeof v==="number"&&Number.isSafeInteger(v)&&v>=0&&v<=99999999999,"Indica un importe válido en pesos enteros.");
@@ -2345,7 +2386,7 @@ function cajaProyectar(asientos,fecha){
 }
 function getCuadre(body,token){
   const actor=actorAgendaVerificado(token);
-  if(!cajaAutorizada(actor))return {ok:false,error:"Sin permiso para la caja de arriendos."};
+  if(!cajaAutorizada(actor))return cajaSinPermiso();
   const {fecha,servicio=fecha}=body;
   if(!esFechaValida(fecha)||!esFechaValida(servicio))return {ok:false,error:"Selecciona fechas válidas."};
   const ss=SpreadsheetApp.getActiveSpreadsheet(),{asientos}=cajaLibro(ss);
@@ -2464,7 +2505,7 @@ function cajaAuditar(e){
 function registrarCuadre(body,token){
   return withWriteLock(()=>{
     const actor=actorAgendaVerificado(token);
-    if(!cajaAutorizada(actor))return {ok:false,error:"Sin permiso para la caja de arriendos."};
+    if(!cajaAutorizada(actor))return cajaSinPermiso();
     const ss=SpreadsheetApp.getActiveSpreadsheet(),libro=cajaLibro(ss),a=libro.asientos,last=a[a.length-1];
     const b=body.asiento,op=normalizarOperationId(body.operationId);
     if(!op||!b||!esFechaValida(b.fecha))return {ok:false,error:"Operación o fecha inválida."};

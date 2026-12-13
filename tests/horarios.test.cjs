@@ -47,6 +47,7 @@ function fixture() {
     CacheService: { getScriptCache: () => ({ get: key => cache.get(key) || null, put: (key, value) => cache.set(key, value), remove: key => cache.delete(key) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     Session: { getScriptTimeZone: () => "America/Bogota" },
+    ContentService: { MimeType: {JSON:"json"}, createTextOutput: text => ({text,setMimeType(){return this;}}) },
     Utilities: {
       base64Encode: text => Buffer.from(text).toString("base64"),
       base64Decode: text => Buffer.from(text, "base64"),
@@ -58,9 +59,9 @@ function fixture() {
     }
   });
   vm.runInContext(backend, ctx);
-  sheet("Usuarios", [["id", "nombre", "rol", "password", "correo", "activo"],
+  sheet("Usuarios", [["id", "nombre", "rol", "password", "correo", "activo", "gestionaCobros", "gestionaJornadasEspeciales"],
     ["admin", "Administrador", "admin", "prueba", "", true],
-    ["valentina", "Nombre cambiado", "asistente", "prueba", "", true],
+    ["valentina", "Nombre cambiado", "asistente", "prueba", "", true, true, true],
     ["otro", "Valentina", "asistente", "prueba", "", true],
     ["p1", "Profesional 1", "profesional", "prueba", "", true],
     ["p2", "Profesional 2", "profesional", "prueba", "", true],
