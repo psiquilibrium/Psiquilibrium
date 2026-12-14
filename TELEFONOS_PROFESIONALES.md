@@ -10,9 +10,14 @@
   profesionales**. Este permiso es independiente de Caja y horarios
   especiales. Las cuentas nuevas no lo heredan. Tras concederlo, el
   asistente puede volver a entrar para que aparezca el botón.
+- **Editar teléfono** se ofrece a administración y a asistentes con ambos
+  permisos de teléfonos vigentes. Para quitar un número desde la ficha,
+  dejar el campo vacío y guardar. La edición delegada deja en Actividad
+  el gestor, el profesional y el tipo de cambio, nunca los números.
+  Revocar solo la edición conserva la consulta.
 
-En Usuarios, la columna I queda reservada para `consultaTelefonos` y la J
-para `telefono`. Ambas se inicializan solo cuando se usan. El titular
+En Usuarios, la columna I queda reservada para `consultaTelefonos`, la J
+para `telefono` y la K para `editaTelefonos`. Se inicializan solo cuando se usan. El titular
 se identifica por su sesión y el ID existente; la escritura no admite
 cambios de identidad, roles, correo ni permisos. El teléfono se guarda
 como texto literal, sin separadores visuales, conservando el prefijo.
@@ -24,8 +29,8 @@ retirar números que la persona ya vio o copió.
 
 ## Publicación y reversión
 
-Con aprobación, verificar que I y J existen y están libres en Usuarios y
-respaldar la hoja. Anotar las versiones vigentes. Actualizar primero
+Con aprobación, verificar que K existe y está libre en Usuarios y
+respaldar la hoja, conservando los datos existentes de I y J. Anotar las versiones vigentes. Actualizar primero
 Apps Script en el despliegue existente y luego la interfaz, sin cambiar
 `SCRIPT_URL`. Probar con una cuenta profesional y, si se autoriza, otra
 de recepción; no importar contactos ni conceder permisos por defecto.

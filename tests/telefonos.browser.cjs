@@ -59,6 +59,23 @@ async function run(browser){
   await escritorio.getByText(/Número copiado\.|No se pudo/).waitFor({timeout:10000});
   assert.equal(await escritorio.getByRole("dialog").getByRole("status").last().textContent(),"Número copiado.");
   assert.equal(await escritorio.evaluate(()=>navigator.clipboard.readText()),"+442012345678");
+  const editar=escritorio.getByRole("button",{name:"Editar teléfono",exact:true});
+  assert.equal(await editar.count(),0);
+  const permisoEditar=editaTelefonos=>f.ctx.editarUsuario({id:"otro",nombre:"Recepción de prueba",rol:"asistente",editaTelefonos},f.tokens.admin);
+  assert.equal(permisoEditar(true).ok,true);
+  await escritorio.getByRole("button",{name:"Ver ficha"}).click();
+  await editar.click();
+  const campoDelegado=escritorio.getByLabel("Teléfono (opcional)");
+  const guardarDelegado=escritorio.getByRole("button",{name:"Guardar teléfono"});
+  await campoDelegado.fill("3001234567");await guardarDelegado.click();
+  await escritorio.getByText("Teléfono guardado.",{exact:true}).waitFor();
+  await editar.click();await campoDelegado.fill("3007654321");
+  assert.equal(permisoEditar(false).ok,true);
+  await guardarDelegado.click();
+  await escritorio.getByText("No tienes permiso para editar teléfonos.",{exact:true}).waitFor();
+  assert.equal(await editar.count(),0);
+  await escritorio.getByRole("button",{name:"Ver ficha"}).click();
+  await escritorio.getByText("3001234567",{exact:true}).waitFor();
   await guardarNumero("","");
   await escritorio.getByRole("button",{name:"Ver ficha"}).click();
   await escritorio.getByText("Sin teléfono registrado",{exact:true}).waitFor();
@@ -72,7 +89,7 @@ async function run(browser){
   assert.equal(await escritorio.evaluate(()=>navigator.clipboard.readText()),"+442012345678");
   assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.deepEqual(errors,[]);
-  console.log("OK teléfonos: edición en iPhone emulado; búsqueda, copia y revocación en escritorio");
+  console.log("OK teléfonos: perfil en iPhone emulado; búsqueda, edición, copia y revocaciones independientes en escritorio");
 }
 (async()=>{
   const browser=await pw.chromium.launch({executablePath:process.env.CHROME_PATH||"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",headless:true});

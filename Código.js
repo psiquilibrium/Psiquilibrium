@@ -14,7 +14,8 @@ const USER_HEADERS = ["id", "nombre", "rol", "contraseña", "correo", "activo"];
 const PERMISOS_RECEPCION = [
   { clave: "gestionaCobros", titulo: "Gestionar Cobros y Paquetes", columna: 7 },
   { clave: "gestionaJornadasEspeciales", titulo: "Gestionar horarios especiales", columna: 8 },
-  { clave: "consultaTelefonos", titulo: "Consultar teléfonos de profesionales", columna: 9 }
+  { clave: "consultaTelefonos", titulo: "Consultar teléfonos de profesionales", columna: 9 },
+  { clave: "editaTelefonos", titulo: "Editar teléfonos de profesionales", columna: 11 }
 ];
 const COLUMNA_TELEFONO = 10;
 const CACHE_AGENDA_PREFIX = "agenda_v1_";
@@ -49,6 +50,7 @@ function handle(e) {
       case "getMiPerfil":              return resp(e.postData ? getMiPerfil(token) : {ok:false,error:"Usa el formulario de perfil."});
       case "guardarMiTelefono":       return resp(e.postData ? guardarMiTelefono(merged, token) : {ok:false,error:"Usa el formulario de perfil."});
       case "getTelefonoProfesional":  return resp(e.postData ? getTelefonoProfesional(merged, token) : {ok:false,error:"Usa la ficha de contacto."});
+      case "guardarTelefonoProfesional": return resp(e.postData ? guardarTelefonoProfesional(merged, token) : {ok:false,error:"Usa la ficha de contacto."});
       case "getAgenda":              return respMedida(getAgenda(merged), action, startedAt);
       case "getAgendaVersion":       return respMedida(getAgendaVersion(merged), action, startedAt);
       case "getReservas":            return respMedida(getReservas(token), action, startedAt);
@@ -410,7 +412,7 @@ function getTelefonoProfesional(body, token) {
   if (!actor.ok || !actor.user.consultaTelefonos) return {ok:false,error:"No tienes permiso para consultar teléfonos.",consultaTelefonos:false};
   const u = contactoProfesional(registro, String(body.profesionalId || "").trim());
   if (!u) return {ok:false,error:"El profesional no está disponible."};
-  return {ok:true,nombre:u.nombre,telefono:leerTelefono(registro,u)};
+  return {ok:true,nombre:u.nombre,telefono:leerTelefono(registro,u),puedeEditar:actor.user.editaTelefonos};
 }
 
 function guardarMiTelefono(body, token) {
@@ -419,24 +421,53 @@ function guardarMiTelefono(body, token) {
     const actor = actorAgendaVerificado(token, registro);
     const propio = actor.ok && contactoProfesional(registro, actor.user.id);
     if (!propio) return {ok:false,error:"No puedes editar este perfil."};
-    if (typeof body.telefono !== "string" || body.telefono.length > 40) return {ok:false,error:"Escribe un número de teléfono válido."};
-    const entrada = body.telefono.trim();
-    const telefono = entrada.replace(/[\s().-]/g,"");
-    if (entrada && !/^(?:\+[1-9]\d{6,14}|\d{7,15})$/.test(telefono)) {
-      return {ok:false,error:"Escribe entre 7 y 15 dígitos y, si corresponde, el prefijo con +."};
-    }
-    if (!columnaTelefono(registro)) {
-      if (!telefono) return {ok:true,telefono:""};
-      const celdas = registro.sheet.getRange(1,COLUMNA_TELEFONO,registro.sheet.getLastRow(),1).getValues();
-      if (celdas.some(([v])=>v!=="")) return {ok:false,error:"No se pudo guardar el teléfono. Consulta con administración."};
-      registro.sheet.getRange(1,COLUMNA_TELEFONO).setValue("telefono");
-    }
-    const celda = registro.sheet.getRange(propio.fila,COLUMNA_TELEFONO);
-    // Rich text is literal, including a leading + or zero.
-    if (telefono) celda.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(telefono).build());
-    else celda.clearContent();
-    return {ok:true,telefono};
+    return guardarTelefonoEnFicha(registro, propio, body.telefono);
   });
+}
+
+function guardarTelefonoProfesional(body, token) {
+  return withWriteLock(() => {
+    const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
+    const actor = actorAgendaVerificado(token, registro);
+    if (!actor.ok || !actor.user.consultaTelefonos) return {ok:false,error:"No tienes permiso para consultar teléfonos.",consultaTelefonos:false};
+    if (!actor.user.editaTelefonos) return {ok:false,error:"No tienes permiso para editar teléfonos.",puedeEditar:false};
+    const u = contactoProfesional(registro, String(body.profesionalId || "").trim());
+    if (!u) return {ok:false,error:"El profesional no está disponible."};
+    return guardarTelefonoEnFicha(registro, u, body.telefono, actor.user);
+  });
+}
+
+function escribirTelefono(celda, telefono) {
+  // Rich text is literal, including a leading + or zero.
+  if (telefono) celda.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(telefono).build());
+  else celda.clearContent();
+}
+
+function guardarTelefonoEnFicha(registro, usuario, valor, gestor) {
+  if (typeof valor !== "string" || valor.length > 40) return {ok:false,error:"Escribe un número de teléfono válido."};
+  const entrada = valor.trim();
+  const telefono = entrada.replace(/[\s().-]/g,"");
+  if (entrada && !/^(?:\+[1-9]\d{6,14}|\d{7,15})$/.test(telefono)) {
+    return {ok:false,error:"Escribe entre 7 y 15 dígitos y, si corresponde, el prefijo con +."};
+  }
+  const anterior = leerTelefono(registro, usuario);
+  if (anterior === telefono) return {ok:true,telefono};
+  if (!columnaTelefono(registro)) {
+    const celdas = registro.sheet.getRange(1,COLUMNA_TELEFONO,registro.sheet.getLastRow(),1).getValues();
+    if (celdas.some(([v])=>v!=="")) return {ok:false,error:"No se pudo guardar el teléfono. Consulta con administración."};
+    registro.sheet.getRange(1,COLUMNA_TELEFONO).setValue("telefono");
+  }
+  const celda = registro.sheet.getRange(usuario.fila,COLUMNA_TELEFONO);
+  escribirTelefono(celda, telefono);
+  if (gestor) {
+    const cambio = !telefono ? "quitó" : anterior ? "actualizó" : "agregó";
+    if (!registrarAuditoria(gestor, "editar", "usuario", usuario.id,
+      `${cambio} el teléfono de ${usuario.nombre} · ID ${usuario.id}`, null, null)) {
+      escribirTelefono(celda, anterior);
+      return {ok:false,error:"No se pudo registrar el cambio en Actividad. Se conservó el teléfono anterior."};
+    }
+  }
+  return {ok:true,telefono};
 }
 
 function validarDatosUsuario(body, creando) {
