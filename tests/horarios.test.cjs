@@ -18,6 +18,7 @@ function fixture() {
   const props = new Map();
   const cache = new Map();
   const sheets = {};
+  const formatosTexto = new Set();
   const sheet = (name, values) => sheets[name] = {
     values,
     getLastRow: () => values.length,
@@ -25,13 +26,18 @@ function fixture() {
     getLastColumn: () => Math.max(...values.map(row => row.length), 1),
     getDataRange() { return this.getRange(1, 1, values.length, this.getLastColumn()); },
     getRange(row, col, rows = 1, cols = 1) {
+      const claveCelda = (i,j) => `${name}:${row+i}:${col+j}`;
+      const literal = (v,i,j) => typeof v==="string" && formatosTexto.has(claveCelda(i,j)) && v.startsWith("'")
+        ? v.slice(1) : v;
       return {
         getValues: () => Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => values[row - 1 + i]?.[col - 1 + j] ?? "")),
         getValue: () => values[row - 1]?.[col - 1] ?? "",
-        setValue(value) { writes++; values[row - 1] ||= []; values[row - 1][col - 1] = value; },
-        setValues(next) { writes++; next.forEach((r, i) => r.forEach((value, j) => { values[row - 1 + i] ||= []; values[row - 1 + i][col - 1 + j] = value; })); },
-        setRichTextValue(value) { this.setValue(value.literalText); },
-        setRichTextValues(next) { this.setValues(next.map(r=>r.map(v=>v.literalText))); },
+        setValue(value) { writes++; values[row - 1] ||= []; values[row - 1][col - 1] = literal(value,0,0); },
+        setValues(next) { writes++; next.forEach((r, i) => r.forEach((value, j) => { values[row - 1 + i] ||= []; values[row - 1 + i][col - 1 + j] = literal(value,i,j); })); },
+        setNumberFormat(formato) {
+          if(formato==="@")for(let i=0;i<rows;i++)for(let j=0;j<cols;j++)formatosTexto.add(claveCelda(i,j));
+          return this;
+        },
         clearContent() { this.setValue(""); }
       };
     },
@@ -46,9 +52,7 @@ function fixture() {
   };
   const ctx = vm.createContext({
     Date, console: { log() {} },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {}, newRichTextValue: () => ({
-      setText(text) { this.text=text;return this; }, build() { return {literalText:this.text}; }
-    }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => props.get(key) || null, setProperty: (key, value) => props.set(key, value) }) },
     CacheService: { getScriptCache: () => ({ get: key => cache.get(key) || null, put: (key, value) => cache.set(key, value), remove: key => cache.delete(key) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },

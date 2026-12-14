@@ -443,8 +443,10 @@ function guardarTelefonoProfesional(body, token) {
 }
 
 function escribirTelefono(celda, telefono) {
-  // Rich text is literal, including a leading + or zero.
-  if (telefono) celda.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(telefono).build());
+  if (telefono) {
+    celda.setNumberFormat("@");
+    celda.setValue("'" + telefono);
+  }
   else celda.clearContent();
 }
 
@@ -578,10 +580,10 @@ function crearProfesional(body, token) {
       celdas.splice(0,6,datos.id,datos.nombre,datos.rol,datos.password,datos.correo,"true");
       celdas[COLUMNA_TELEFONO-1] = t.telefono;
       celdas[COLUMNA_ALTA_PROFESIONAL-1] = comprobante;
-      // Account, literal phone and receipt commit in one range write.
-      sheet.getRange(fila,1,1,celdas.length).setRichTextValues([
-        celdas.map(v=>SpreadsheetApp.newRichTextValue().setText(v).build())
-      ]);
+      // Escape text at Sheets' input boundary, including leading +, zero and formula markers.
+      const destino = sheet.getRange(fila,1,1,celdas.length);
+      destino.setNumberFormat("@");
+      destino.setValues([celdas.map(v=>v ? "'" + v : "")]);
     }
     const resumen = `creó cuenta profesional · ID ${datos.id}`;
     if (!registrarAuditoriaUnaVez(actor.user,"crear","usuario",datos.id,resumen,null,null,comprobante)) {
