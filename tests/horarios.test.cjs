@@ -21,6 +21,7 @@ function fixture() {
   const sheet = (name, values) => sheets[name] = {
     values,
     getLastRow: () => values.length,
+    getMaxRows: () => Math.max(1000, values.length),
     getLastColumn: () => Math.max(...values.map(row => row.length), 1),
     getDataRange() { return this.getRange(1, 1, values.length, this.getLastColumn()); },
     getRange(row, col, rows = 1, cols = 1) {
@@ -30,6 +31,7 @@ function fixture() {
         setValue(value) { writes++; values[row - 1] ||= []; values[row - 1][col - 1] = value; },
         setValues(next) { writes++; next.forEach((r, i) => r.forEach((value, j) => { values[row - 1 + i] ||= []; values[row - 1 + i][col - 1 + j] = value; })); },
         setRichTextValue(value) { this.setValue(value.literalText); },
+        setRichTextValues(next) { this.setValues(next.map(r=>r.map(v=>v.literalText))); },
         clearContent() { this.setValue(""); }
       };
     },

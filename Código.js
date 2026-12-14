@@ -15,9 +15,12 @@ const PERMISOS_RECEPCION = [
   { clave: "gestionaCobros", titulo: "Gestionar Cobros y Paquetes", columna: 7 },
   { clave: "gestionaJornadasEspeciales", titulo: "Gestionar horarios especiales", columna: 8 },
   { clave: "consultaTelefonos", titulo: "Consultar teléfonos de profesionales", columna: 9 },
-  { clave: "editaTelefonos", titulo: "Editar teléfonos de profesionales", columna: 11 }
+  { clave: "editaTelefonos", titulo: "Editar teléfonos de profesionales", columna: 11 },
+  { clave: "creaProfesionales", titulo: "Crear cuentas de profesionales", columna: 12 }
 ];
 const COLUMNA_TELEFONO = 10;
+const COLUMNA_ALTA_PROFESIONAL = 13;
+const ENCABEZADO_ALTA_PROFESIONAL = "operacionAltaProfesional";
 const CACHE_AGENDA_PREFIX = "agenda_v1_";
 const OPERATION_RETENTION_DAYS = 180;
 const INTEGRITY_DETAIL_LIMIT = 300;
@@ -70,6 +73,7 @@ function handle(e) {
       case "getAuditoria":           return respMedida(getAuditoria(merged, token), action, startedAt);
       case "getUsuariosAdmin":       return respMedida(getUsuariosAdmin(token), action, startedAt);
       case "crearUsuario":           return resp(crearUsuario(merged, token));
+      case "crearProfesional":       return resp(e.postData ? crearProfesional(merged, token) : {ok:false,error:"Usa el formulario de alta."});
       case "editarUsuario":          return resp(editarUsuario(merged, token));
       case "crearRespaldoManual":    return resp(crearRespaldoManual(token));
       case "generarPreestablecidas": return resp(generarPreestablecidas(merged, token));
@@ -79,7 +83,8 @@ function handle(e) {
       default: return resp({ ok: false, error: "Acción no reconocida" });
     }
   } catch (err) {
-    return respMedida({ ok: false, error: err.message, retryable: !!requestOperationId }, action, startedAt);
+    const mensaje = action === "crearProfesional" ? "No se pudo confirmar el alta. Reintenta desde el mismo formulario." : err.message;
+    return respMedida({ ok: false, error: mensaje, retryable: !!requestOperationId }, action, startedAt);
   }
 }
 
@@ -285,7 +290,7 @@ function permisoBloqueoOriginal(actor, row) {
 
 function leerRegistroUsuarios(ss) {
   const sheet = ss.getSheetByName(SHEET_USUARIOS);
-  const result = { sheet, usuarios: [], porId: {}, porCorreo: {}, porNombre: {} };
+  const result = { sheet, usuarios: [], porId: Object.create(null), porCorreo: Object.create(null), porNombre: Object.create(null) };
   if (!sheet) return result;
   const data = sheet.getDataRange().getValues();
   const headers = (data[0] || []).map(value => String(value || "").trim().toLowerCase());
@@ -443,13 +448,20 @@ function escribirTelefono(celda, telefono) {
   else celda.clearContent();
 }
 
-function guardarTelefonoEnFicha(registro, usuario, valor, gestor) {
+function validarTelefonoContacto(valor) {
   if (typeof valor !== "string" || valor.length > 40) return {ok:false,error:"Escribe un número de teléfono válido."};
   const entrada = valor.trim();
   const telefono = entrada.replace(/[\s().-]/g,"");
   if (entrada && !/^(?:\+[1-9]\d{6,14}|\d{7,15})$/.test(telefono)) {
     return {ok:false,error:"Escribe entre 7 y 15 dígitos y, si corresponde, el prefijo con +."};
   }
+  return {ok:true,telefono};
+}
+
+function guardarTelefonoEnFicha(registro, usuario, valor, gestor) {
+  const validacion = validarTelefonoContacto(valor);
+  if (!validacion.ok) return validacion;
+  const {telefono} = validacion;
   const anterior = leerTelefono(registro, usuario);
   if (anterior === telefono) return {ok:true,telefono};
   if (!columnaTelefono(registro)) {
@@ -502,13 +514,81 @@ function crearUsuario(body, token) {
         existente.correo === datos.correo && existente.activo === datos.activo && existente.password === datos.password;
       if (mismoUsuario) return { ok: true, idempotent: true, usuario: usuarioAudit(existente) };
     }
-    if (existentes.length) return { ok: false, error: `El ID "${datos.id}" ya existe. Usa un ID diferente.` };
-    if (datos.correo && (registro.porCorreo[normalizarCorreo(datos.correo)] || []).length) return { ok: false, error: `El correo "${datos.correo}" ya está registrado.` };
+    const duplicado = errorDuplicadoAlta(registro, datos, existentes);
+    if (duplicado) return duplicado;
     ensureUsuariosExtendedSchema(registro.sheet);
     registro.sheet.appendRow([datos.id, datos.nombre, datos.rol, datos.password, datos.correo, datos.activo]);
     const despues = usuarioAudit(datos);
     registrarAuditoria(actor, "crear", "usuario", datos.id, `creó usuario ${datos.nombre} · ID ${datos.id} · rol ${datos.rol}`, null, despues);
     return { ok: true, usuario: despues, avisoNombre: (registro.porNombre[normalizarNombre(datos.nombre)] || []).length ? "Ya existe otro usuario con el mismo nombre. Sus IDs los mantienen separados." : "" };
+  });
+}
+
+function errorDuplicadoAlta(registro, datos, existentes) {
+  if (existentes.length) return {ok:false,error:`El ID "${datos.id}" ya existe. Usa un ID diferente.`};
+  if (datos.correo && (registro.porCorreo[normalizarCorreo(datos.correo)] || []).length) {
+    return {ok:false,error:`El correo "${datos.correo}" ya está registrado.`};
+  }
+  return null;
+}
+
+function crearProfesional(body, token) {
+  return withWriteLock(() => {
+    const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
+    const actor = actorAgendaVerificado(token, registro);
+    if (!actor.ok || !actor.user.creaProfesionales) {
+      return {ok:false,error:"No tienes permiso para crear cuentas de profesionales.",creaProfesionales:false};
+    }
+    const campos = ["action","token","operationId","id","nombre","correo","password","telefono","rol","activo"];
+    if (Object.keys(body).some(k=>!campos.includes(k)) ||
+        (body.rol !== undefined && body.rol !== "profesional") ||
+        (body.activo !== undefined && body.activo !== true)) {
+      return {ok:false,error:"El alta solo admite cuentas profesionales activas, sin permisos adicionales."};
+    }
+    const validacion = validarDatosUsuario({...body,rol:"profesional",activo:true}, true);
+    if (!validacion.ok) return validacion;
+    const t = validarTelefonoContacto(body.telefono ?? "");
+    if (!t.ok) return t;
+    const op = normalizarOperationId(body.operationId);
+    if (!op) return {ok:false,error:"Falta el identificador del alta."};
+    const datos = validacion.datos, sheet = registro.sheet;
+    const comprobante = "alta_prof_" + hashOperacion(JSON.stringify([actor.user.id,op]));
+    const recibos = sheet.getRange(1,COLUMNA_ALTA_PROFESIONAL,sheet.getLastRow(),1).getValues();
+    const cabecera = String(recibos[0][0] || "");
+    if (cabecera !== ENCABEZADO_ALTA_PROFESIONAL && recibos.some(([v])=>v!=="")) {
+      return {ok:false,error:"La columna de control del alta está ocupada. Consulta con administración."};
+    }
+    const filaConfirmada = recibos.findIndex(([v],i)=>i>0&&v===comprobante)+1;
+    if (filaConfirmada) {
+      const creado = registro.usuarios.find(u=>u.fila===filaConfirmada);
+      if (!creado || creado.id!==datos.id) return {ok:false,error:"Ese identificador ya corresponde a otro alta."};
+    } else {
+      const duplicado = errorDuplicadoAlta(registro,datos,registro.porId[normalizarUserId(datos.id)] || []);
+      if (duplicado) return duplicado;
+      if (t.telefono && !columnaTelefono(registro) &&
+          sheet.getRange(1,COLUMNA_TELEFONO,sheet.getLastRow(),1).getValues().some(([v])=>v!=="")) {
+        return {ok:false,error:"No se pudo guardar el teléfono. Consulta con administración."};
+      }
+      ensureUsuariosExtendedSchema(sheet);
+      if (t.telefono && !columnaTelefono(registro)) sheet.getRange(1,COLUMNA_TELEFONO).setValue("telefono");
+      if (!cabecera) sheet.getRange(1,COLUMNA_ALTA_PROFESIONAL).setValue(ENCABEZADO_ALTA_PROFESIONAL);
+      const fila = sheet.getLastRow()+1;
+      if (fila > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(),1);
+      const celdas = Array(COLUMNA_ALTA_PROFESIONAL).fill("");
+      celdas.splice(0,6,datos.id,datos.nombre,datos.rol,datos.password,datos.correo,"true");
+      celdas[COLUMNA_TELEFONO-1] = t.telefono;
+      celdas[COLUMNA_ALTA_PROFESIONAL-1] = comprobante;
+      // Account, literal phone and receipt commit in one range write.
+      sheet.getRange(fila,1,1,celdas.length).setRichTextValues([
+        celdas.map(v=>SpreadsheetApp.newRichTextValue().setText(v).build())
+      ]);
+    }
+    const resumen = `creó cuenta profesional · ID ${datos.id}`;
+    if (!registrarAuditoriaUnaVez(actor.user,"crear","usuario",datos.id,resumen,null,null,comprobante)) {
+      return {ok:false,retryable:true,error:"La cuenta se guardó. Reintenta para confirmar su registro en Actividad."};
+    }
+    return {ok:true,id:datos.id,nombre:filaConfirmada
+      ? registro.usuarios.find(u=>u.fila===filaConfirmada).nombre : datos.nombre};
   });
 }
 

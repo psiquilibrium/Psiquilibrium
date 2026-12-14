@@ -5,6 +5,7 @@ let pw;try{pw=require("playwright");}catch{pw=require(path.join(os.homedir(),".c
 
 async function run(browser){
   const f=fixture(),errors=[];
+  let perderAlta=false;
   const grant=v=>f.ctx.editarUsuario({id:"otro",nombre:"Recepción de prueba",rol:"asistente",consultaTelefonos:v},f.tokens.admin);
   assert.equal(grant(true).ok,true);
   async function login(id,device){
@@ -21,6 +22,11 @@ async function run(browser){
       const action=e.parameter?.action||JSON.parse(e.postData?.contents||"{}").action;
       const json=action==="getAgenda"?{ok:true,reservas:[],bloqueos:[],version:"v1"}
         :action==="getAgendaVersion"?{ok:true,version:"v1"}:JSON.parse(f.ctx.handle(e).text);
+      if(action==="crearProfesional"){
+        assert.equal(request.method(),"POST");
+        assert.equal(url.search,"");
+        if(perderAlta&&json.ok){perderAlta=false;return route.abort();}
+      }
       return route.fulfill({json});
     });
     const page=await context.newPage();page.on("pageerror",e=>errors.push(e.message));
@@ -88,8 +94,44 @@ async function run(browser){
   assert.equal(await escritorio.getByText("3001234567",{exact:true}).count(),0);
   assert.equal(await escritorio.evaluate(()=>navigator.clipboard.readText()),"+442012345678");
   assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const administrarAlta=creaProfesionales=>f.ctx.editarUsuario({id:"otro",nombre:"Recepción de prueba",rol:"asistente",creaProfesionales},f.tokens.admin);
+  assert.equal(administrarAlta(true).ok,true);
+  const alta=await login("otro","iPhone 13");
+  await alta.getByRole("button",{name:"Todas",exact:true}).click();
+  assert.equal(await alta.getByRole("button",{name:"Consultar teléfono"}).count(),0);
+  assert.equal(await alta.getByRole("button",{name:"Usuarios",exact:true}).count(),0);
+  const abrirAlta=alta.getByRole("button",{name:"Nuevo profesional",exact:true});
+  const llenarAlta=async(id,telefono)=>{
+    await abrirAlta.click();
+    await alta.getByLabel("ID único").fill(id);
+    await alta.getByLabel("Nombre visible").fill("Profesional de alta ficticia");
+    await alta.getByLabel("Contraseña").fill("prueba");
+    await alta.getByLabel("Teléfono de contacto (opcional)").fill(telefono);
+  };
+  const crear=alta.getByRole("button",{name:"Crear cuenta",exact:true});
+  await llenarAlta("alta.movil","+57 3001234567");perderAlta=true;await crear.click();
+  await alta.getByRole("button",{name:"Reintentar alta"}).click();
+  await alta.getByText("Cuenta profesional creada.",{exact:false}).waitFor();
+  assert.equal(await alta.getByLabel("Contraseña").count(),0);
+  assert.equal(f.sheets.Usuarios.values.filter(r=>r[0]==="alta.movil").length,1);
+  assert.equal(f.ctx.getAuditoria({},f.tokens.admin).eventos.filter(e=>e.elementoId==="alta.movil").length,1);
+  const nuevo=await login("alta.movil","iPhone 13");
+  await nuevo.getByLabel("Menú de cuenta").click();
+  await nuevo.getByRole("button",{name:"Mi perfil"}).click();
+  await nuevo.getByLabel("Teléfono (opcional)").waitFor();
+  assert.equal(await nuevo.getByLabel("Teléfono (opcional)").inputValue(),"+573001234567");
+  await alta.getByRole("dialog").getByRole("button",{name:"Cerrar",exact:true}).click();
+  await llenarAlta("alta.sin.telefono","");await crear.click();
+  await alta.getByText("Cuenta profesional creada.",{exact:false}).waitFor();
+  await alta.getByRole("dialog").getByRole("button",{name:"Cerrar",exact:true}).click();
+  await llenarAlta("alta.denegada","");
+  assert.equal(administrarAlta(false).ok,true);
+  await crear.click();
+  await alta.getByText("Ya no tienes permiso para crear cuentas de profesionales.",{exact:true}).waitFor();
+  assert.equal(f.sheets.Usuarios.values.some(r=>r[0]==="alta.denegada"),false);
+  assert.equal(await abrirAlta.count(),0);
   assert.deepEqual(errors,[]);
-  console.log("OK teléfonos: perfil en iPhone emulado; búsqueda, edición, copia y revocaciones independientes en escritorio");
+  console.log("OK teléfonos y alta móvil: recuperación tras perder la respuesta, inicio de sesión, perfil y revocación");
 }
 (async()=>{
   const browser=await pw.chromium.launch({executablePath:process.env.CHROME_PATH||"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",headless:true});

@@ -38,3 +38,30 @@ Para revertir, restaurar la interfaz y el backend anteriores. Dejar
 las columnas y sus datos privados intactos para no perder información.
 
 Sin publicación ni escritura de teléfonos reales durante esta entrega.
+
+## Alta de cuentas profesionales
+
+Desde **Todas → Nuevo profesional**, administración o recepción con
+**Crear cuentas de profesionales** puede dar de alta una cuenta activa
+de rol Profesional con teléfono opcional. El nombre, ID, correo y
+contraseña se validan con el alta existente. El permiso no da acceso a
+consultar o editar teléfonos ni a gestionar usuarios existentes.
+
+La contraseña se envía en el cuerpo de la solicitud de alta y no
+aparece en la confirmación ni en Actividad. Actividad muestra gestor,
+ID creado y fecha; no incluye el teléfono. La fila guarda en una
+sola escritura la cuenta, el teléfono literal y un comprobante sin
+credenciales. Tras una respuesta perdida, **Reintentar alta** conserva
+el comprobante en el formulario y recupera el resultado sin duplicados.
+Si el permiso se retira, incluso ese reintento requiere autorización
+vigente. La comprobación de duplicados sigue activa si se cierra el
+formulario y se inicia otro alta.
+
+Antes de publicar, respaldar y comprobar que L y M de Usuarios están
+libres: L es `creaProfesionales` y M es `operacionAltaProfesional`.
+Mantener J (teléfono) y los datos existentes. Verificar primero el alta
+y el inicio de sesión en una copia aislada de Apps Script y Sheets.
+Publicar servidor e interfaz en ese orden, sin cambiar `SCRIPT_URL`.
+No asignar permisos reales ni retirar accesos a Sheets como parte
+automática del despliegue. Para revertir, restaurar la interfaz y el
+servidor anteriores; conservar las cuentas, teléfonos y auditoría.
