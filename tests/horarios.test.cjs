@@ -28,7 +28,9 @@ function fixture() {
         getValues: () => Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => values[row - 1 + i]?.[col - 1 + j] ?? "")),
         getValue: () => values[row - 1]?.[col - 1] ?? "",
         setValue(value) { writes++; values[row - 1] ||= []; values[row - 1][col - 1] = value; },
-        setValues(next) { writes++; next.forEach((r, i) => r.forEach((value, j) => { values[row - 1 + i] ||= []; values[row - 1 + i][col - 1 + j] = value; })); }
+        setValues(next) { writes++; next.forEach((r, i) => r.forEach((value, j) => { values[row - 1 + i] ||= []; values[row - 1 + i][col - 1 + j] = value; })); },
+        setRichTextValue(value) { this.setValue(value.literalText); },
+        clearContent() { this.setValue(""); }
       };
     },
     appendRow(row) { writes++; values.push(row.slice()); },
@@ -42,7 +44,9 @@ function fixture() {
   };
   const ctx = vm.createContext({
     Date, console: { log() {} },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {} },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {}, newRichTextValue: () => ({
+      setText(text) { this.text=text;return this; }, build() { return {literalText:this.text}; }
+    }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => props.get(key) || null, setProperty: (key, value) => props.set(key, value) }) },
     CacheService: { getScriptCache: () => ({ get: key => cache.get(key) || null, put: (key, value) => cache.set(key, value), remove: key => cache.delete(key) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },

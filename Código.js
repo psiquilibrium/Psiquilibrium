@@ -13,8 +13,10 @@ const SESSION_SIGNING_PROPERTY = "agendaSessionSigningKey_v1";
 const USER_HEADERS = ["id", "nombre", "rol", "contraseña", "correo", "activo"];
 const PERMISOS_RECEPCION = [
   { clave: "gestionaCobros", titulo: "Gestionar Cobros y Paquetes", columna: 7 },
-  { clave: "gestionaJornadasEspeciales", titulo: "Gestionar horarios especiales", columna: 8 }
+  { clave: "gestionaJornadasEspeciales", titulo: "Gestionar horarios especiales", columna: 8 },
+  { clave: "consultaTelefonos", titulo: "Consultar teléfonos de profesionales", columna: 9 }
 ];
+const COLUMNA_TELEFONO = 10;
 const CACHE_AGENDA_PREFIX = "agenda_v1_";
 const OPERATION_RETENTION_DAYS = 180;
 const INTEGRITY_DETAIL_LIMIT = 300;
@@ -44,6 +46,9 @@ function handle(e) {
 
     switch (action) {
       case "getSesionPermisos":        return resp(actorAgendaVerificado(token));
+      case "getMiPerfil":              return resp(e.postData ? getMiPerfil(token) : {ok:false,error:"Usa el formulario de perfil."});
+      case "guardarMiTelefono":       return resp(e.postData ? guardarMiTelefono(merged, token) : {ok:false,error:"Usa el formulario de perfil."});
+      case "getTelefonoProfesional":  return resp(e.postData ? getTelefonoProfesional(merged, token) : {ok:false,error:"Usa la ficha de contacto."});
       case "getAgenda":              return respMedida(getAgenda(merged), action, startedAt);
       case "getAgendaVersion":       return respMedida(getAgendaVersion(merged), action, startedAt);
       case "getReservas":            return respMedida(getReservas(token), action, startedAt);
@@ -208,10 +213,10 @@ function tokenAgendaFirmadoValido(token) {
   return parts.length === 2 && !!key && firmaTokenAgenda(parts[0], key) === parts[1];
 }
 
-function actorAgendaVerificado(token) {
+function actorAgendaVerificado(token, registroActual) {
   if (!validarToken(token)) return { ok: false, error: "Tu sesión venció. Ingresa de nuevo." };
   const solicitado = getUserFromToken(token);
-  const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
+  const registro = registroActual || leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
   const matches = registro.porId[normalizarUserId(solicitado.id)] || [];
   if (matches.length !== 1 || matches[0].id !== solicitado.id || !matches[0].activo) {
     return { ok: false, error: "La cuenta no está disponible. Ingresa de nuevo o consulta con administración.", gestionaCobros: false, gestionaJornadasEspeciales: false };
@@ -374,6 +379,64 @@ function getUsuariosAdmin(token) {
       nombreRepetido: (registro.porNombre[u.nombreKey] || []).length > 1
     }))
   };
+}
+
+function contactoProfesional(registro, id) {
+  const matches = registro.porId[normalizarUserId(id)] || [];
+  const u = matches.length === 1 && matches[0].id === id ? matches[0] : null;
+  return u?.activo && u.rol === "profesional" ? u : null;
+}
+
+function columnaTelefono(registro) {
+  if (registro.sheet.getLastColumn() < COLUMNA_TELEFONO) return false;
+  return String(registro.sheet.getRange(1,COLUMNA_TELEFONO).getValue()).trim().toLowerCase() === "telefono";
+}
+
+function leerTelefono(registro, usuario) {
+  return columnaTelefono(registro) ? String(registro.sheet.getRange(usuario.fila,COLUMNA_TELEFONO).getValue() || "") : "";
+}
+
+function getMiPerfil(token) {
+  const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
+  const actor = actorAgendaVerificado(token, registro);
+  const propio = actor.ok && contactoProfesional(registro, actor.user.id);
+  if (!propio) return {ok:false,error:"No puedes consultar este perfil."};
+  return {ok:true,nombre:propio.nombre,correo:propio.correo,telefono:leerTelefono(registro,propio)};
+}
+
+function getTelefonoProfesional(body, token) {
+  const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
+  const actor = actorAgendaVerificado(token, registro);
+  if (!actor.ok || !actor.user.consultaTelefonos) return {ok:false,error:"No tienes permiso para consultar teléfonos.",consultaTelefonos:false};
+  const u = contactoProfesional(registro, String(body.profesionalId || "").trim());
+  if (!u) return {ok:false,error:"El profesional no está disponible."};
+  return {ok:true,nombre:u.nombre,telefono:leerTelefono(registro,u)};
+}
+
+function guardarMiTelefono(body, token) {
+  return withWriteLock(() => {
+    const registro = leerRegistroUsuarios(SpreadsheetApp.getActiveSpreadsheet());
+    const actor = actorAgendaVerificado(token, registro);
+    const propio = actor.ok && contactoProfesional(registro, actor.user.id);
+    if (!propio) return {ok:false,error:"No puedes editar este perfil."};
+    if (typeof body.telefono !== "string" || body.telefono.length > 40) return {ok:false,error:"Escribe un número de teléfono válido."};
+    const entrada = body.telefono.trim();
+    const telefono = entrada.replace(/[\s().-]/g,"");
+    if (entrada && !/^(?:\+[1-9]\d{6,14}|\d{7,15})$/.test(telefono)) {
+      return {ok:false,error:"Escribe entre 7 y 15 dígitos y, si corresponde, el prefijo con +."};
+    }
+    if (!columnaTelefono(registro)) {
+      if (!telefono) return {ok:true,telefono:""};
+      const celdas = registro.sheet.getRange(1,COLUMNA_TELEFONO,registro.sheet.getLastRow(),1).getValues();
+      if (celdas.some(([v])=>v!=="")) return {ok:false,error:"No se pudo guardar el teléfono. Consulta con administración."};
+      registro.sheet.getRange(1,COLUMNA_TELEFONO).setValue("telefono");
+    }
+    const celda = registro.sheet.getRange(propio.fila,COLUMNA_TELEFONO);
+    // Rich text is literal, including a leading + or zero.
+    if (telefono) celda.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(telefono).build());
+    else celda.clearContent();
+    return {ok:true,telefono};
+  });
 }
 
 function validarDatosUsuario(body, creando) {

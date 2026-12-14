@@ -75,6 +75,10 @@ button:disabled{opacity:0.5;cursor:default;}
 .brand-mark{width:24px;height:24px;border:2px solid var(--cyan);border-radius:5px;transform:rotate(45deg);flex-shrink:0;background:#fff;}
 .brand-title{font-weight:800;font-size:17px;color:var(--navy);line-height:1;}
 .user-pill{display:flex;align-items:center;gap:7px;font-size:12px;background:#fff;border:1px solid var(--border);padding:5px 9px;border-radius:999px;color:var(--navy);box-shadow:0 1px 2px rgba(27,58,107,0.06);}
+.account-menu{position:relative;min-width:0;max-width:100%;}
+.account-menu summary{cursor:pointer;list-style:none;}
+.account-menu summary::-webkit-details-marker{display:none;}
+.account-menu button{position:absolute;right:0;top:calc(100% + 4px);z-index:15;white-space:nowrap;background:var(--white);color:var(--navy);border:1px solid var(--border);}
 .user-dot{width:8px;height:8px;border-radius:50%;background:var(--success);flex-shrink:0;}
 .user-role{text-transform:capitalize;color:var(--muted);font-weight:600;}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center;}
@@ -353,8 +357,8 @@ async function api(params,{timeoutMs=WRITE_TIMEOUT_MS,signal=null}={}){
   const startedAt=performance.now();
   const sentAt=Date.now();
   const u=new URL(SCRIPT_URL);
-  const postCaja=action==="registrarCuadre"||action==="getCuadre";
-  if(!postCaja)Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));
+  const post=["registrarCuadre","getCuadre","getMiPerfil","guardarMiTelefono","getTelefonoProfesional"].includes(action);
+  if(!post)Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));
   if(signal?.aborted)throw apiError("aborted","La solicitud fue reemplazada por una más reciente");
   const controller=(timeoutMs||signal)&&window.AbortController?new AbortController():null;
   let timedOut=false;
@@ -378,7 +382,7 @@ async function api(params,{timeoutMs=WRITE_TIMEOUT_MS,signal=null}={}){
   try{
     if(navigator.onLine===false)throw apiError("offline","No hay conexión a internet");
     const request=(async()=>{
-      const res=await fetch(u.toString(),{redirect:"follow",signal:controller?.signal,...(postCaja?{method:"POST",body:JSON.stringify(params)}:{})});
+      const res=await fetch(u.toString(),{redirect:"follow",signal:controller?.signal,...(post?{method:"POST",body:JSON.stringify(params)}:{})});
       if(!res.ok)throw apiError("server",`Respuesta del servidor ${res.status}`);
       try{return await res.json();}
       catch{throw apiError("server","El servidor devolvió una respuesta inválida");}
@@ -388,7 +392,8 @@ async function api(params,{timeoutMs=WRITE_TIMEOUT_MS,signal=null}={}){
     const sinSesion=data.ok===false&&data.error==="No autorizado";
     const revocados={
       ...(data.gestionaCobros===false||(caja&&sinSesion)?{gestionaCobros:false}:{}),
-      ...(data.gestionaJornadasEspeciales===false?{gestionaJornadasEspeciales:false}:{})
+      ...(data.gestionaJornadasEspeciales===false?{gestionaJornadasEspeciales:false}:{}),
+      ...(data.consultaTelefonos===false||(action==="getTelefonoProfesional"&&sinSesion)?{consultaTelefonos:false}:{})
     };
     if(Object.keys(revocados).length)window.dispatchEvent(new CustomEvent("agenda:permisos-revocados",{detail:{token:params.token,revocados}}));
     recordMetric(`api:${action}`,startedAt,data.ok===false?"error":"ok",data.performanceMs);
@@ -430,6 +435,7 @@ function App(){
   const [weekBase,setWeekBase]=useState(new Date());
   const [selCons,setSelCons]=useState(0);
   const [view,setView]=useState("consolidada");
+  const [contactoModal,setContactoModal]=useState(null);
   const [modal,setModal]=useState(null);
   const [bloqueoModal,setBloqueoModal]=useState(null);
   const [diagnostico,setDiagnostico]=useState(null);
@@ -504,11 +510,16 @@ function App(){
   const canManageBlocks=isAdmin||isAssistant;
   const canManageSpecial=currentUser?.gestionaJornadasEspeciales===true;
   const canManageCash=currentUser?.gestionaCobros??isAdmin;
+  const canConsultPhones=currentUser?.consultaTelefonos??isAdmin;
   useEffect(()=>{
     if(!token)return;
     const recibir=({detail})=>{
       if(detail.token!==token)return;
       setCurrentUser(user=>user?{...user,...detail.revocados}:user);
+      if(detail.revocados.consultaTelefonos===false){
+        setContactoModal(mode=>mode==="consulta"?null:mode);
+        setError("Ya no tienes acceso a los teléfonos de profesionales.");
+      }
       if(detail.revocados.gestionaCobros===false){
         setAuditoria(items=>items.filter(ev=>ev.tipo!=="caja"));
         setActividadFiltros(f=>f.tipo==="caja"?{...f,tipo:"todos"}:f);
@@ -654,6 +665,7 @@ function App(){
     setReservas([]);
     setBloqueos([]);
     setClipboard(null);
+    setContactoModal(null);
     setRetryOperation(null);
     setCurrentUser(null);
     setToken(null);
@@ -1325,7 +1337,8 @@ function App(){
 
   const openEditarUsuario=usuario=>{
     setUsuarioForm({id:usuario.id,nombre:usuario.nombre,rol:usuario.rol,correo:usuario.correo||"",activo:usuario.activo,password:"",
-      gestionaCobros:usuario.gestionaCobros===true,gestionaJornadasEspeciales:usuario.gestionaJornadasEspeciales===true});
+      gestionaCobros:usuario.gestionaCobros===true,gestionaJornadasEspeciales:usuario.gestionaJornadasEspeciales===true,
+      consultaTelefonos:usuario.consultaTelefonos===true});
     setUsuarioModal({mode:"editar"});
   };
 
@@ -1740,11 +1753,18 @@ function App(){
               <div className="brand-mark"></div>
               <span className="brand-title">Psiquilibrium</span>
             </div>
-            <div className="user-pill" title={`${currentUser.nombre} · ${currentUser.rol}`}>
+            {currentRole==="profesional"?<details className="account-menu">
+              <summary className="user-pill" aria-label="Menú de cuenta">
+                <span className="user-dot"></span>
+                <span style={{fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{currentUser.nombre}</span>
+                <span aria-hidden="true">▾</span>
+              </summary>
+              <button onClick={e=>{e.currentTarget.closest("details").open=false;setContactoModal("perfil");}}>Mi perfil</button>
+            </details>:<div className="user-pill" title={`${currentUser.nombre} · ${currentUser.rol}`}>
               <span className="user-dot"></span>
               <span style={{fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{currentUser.nombre}</span>
               <span className="user-role">{currentUser.rol}</span>
-            </div>
+            </div>}
           </div>
           <div className="tabs">
             {["consolidada","semana","mis reservas",...(canViewAllReservations?["todas"]:[]),...(canViewReports?["reportes"]:[]),...(canViewActivity?["actividad"]:[]),...(canManageCash?["caja"]:[])].map(v=>(
@@ -1986,6 +2006,7 @@ function App(){
                   <option value="todos">Todos</option>
                   {profesionales.map(u=><option key={u.id} value={u.id}>{userOptionLabel(u)}</option>)}
                 </select>
+                {canConsultPhones&&<button onClick={()=>setContactoModal("consulta")} style={{marginTop:6,fontSize:12,color:"var(--navy)"}}>Consultar teléfono</button>}
               </div>
               <div><label style={s.label}>Consultorio</label>
                 <select value={todasFiltros.consultorio} onChange={e=>setTodasFiltros(f=>({...f,consultorio:e.target.value}))}>
@@ -2263,7 +2284,7 @@ function App(){
             </select>
             {usuarioModal.mode==="editar"&&usuarioForm.rol==="asistente"&&<fieldset style={{margin:"0 0 12px",border:"1px solid var(--border)"}}>
               <legend>Permisos de recepción</legend>
-              {[["gestionaCobros","Gestionar Cobros y Paquetes"],["gestionaJornadasEspeciales","Gestionar horarios especiales"]].map(([clave,titulo])=><label key={clave} style={{display:"flex",alignItems:"center",gap:8,minHeight:36}}>
+              {[["gestionaCobros","Gestionar Cobros y Paquetes"],["gestionaJornadasEspeciales","Gestionar horarios especiales"],["consultaTelefonos","Consultar teléfonos de profesionales"]].map(([clave,titulo])=><label key={clave} style={{display:"flex",alignItems:"center",gap:8,minHeight:36}}>
                 <input type="checkbox" checked={usuarioForm[clave]===true} onChange={e=>setUsuarioForm(f=>({...f,[clave]:e.target.checked}))} style={{width:18,height:18,flexShrink:0}}/>
                 {titulo}
               </label>)}
@@ -2283,6 +2304,10 @@ function App(){
           </div>
         </div>
       )}
+
+      {(contactoModal==="perfil"&&currentRole==="profesional"||contactoModal==="consulta"&&canConsultPhones)&&
+        <FichaTelefono key={`${token}:${contactoModal}`} modo={contactoModal} token={token} cerrar={()=>setContactoModal(null)}
+          profesionales={profesionales} inicial={todasFiltros.profesional} s={s}/>}
 
       {/* MODAL RESERVA */}
       {modal&&(
@@ -2460,6 +2485,104 @@ function exportarCaja(d){
   const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(esc).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download="cuadre-arriendos-"+d.fecha+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function FichaTelefono({modo,token,cerrar,profesionales,inicial,s}){
+  const propio=modo==="perfil";
+  const [id,setId]=useState(inicial==="todos"?"":inicial||"");
+  const [buscar,setBuscar]=useState("");
+  const [ficha,setFicha]=useState(null),[numero,setNumero]=useState("");
+  const [ocupado,setOcupado]=useState(false),[mensaje,setMensaje]=useState("");
+  const solicitud=useRef(null);
+  useEffect(()=>()=>solicitud.current?.abort(),[]);
+  function iniciar(){
+    if(solicitud.current)return null;
+    const ac=new AbortController();
+    solicitud.current=ac;setOcupado(true);setMensaje("");
+    return ac;
+  }
+  function terminar(ac){
+    if(solicitud.current===ac)solicitud.current=null;
+    if(!ac.signal.aborted)setOcupado(false);
+  }
+  async function consultar(action,params={}){
+    const ac=iniciar();if(!ac)return;
+    if(action!=="guardarMiTelefono")setFicha(null);
+    try{
+      const d=await api({action,token,...params},{timeoutMs:READ_TIMEOUT_MS,signal:ac.signal});
+      if(ac.signal.aborted)return;
+      if(!d.ok){
+        if(action==="guardarMiTelefono"&&/editar este perfil/.test(d.error))setFicha(null);
+        setMensaje(d.error);return;
+      }
+      if(action==="guardarMiTelefono"){
+        setFicha(f=>({...f,telefono:d.telefono}));setNumero(d.telefono);setMensaje("Teléfono guardado.");
+      }else {setFicha(d);setNumero(d.telefono);}
+    }catch(err){if(!ac.signal.aborted)setMensaje(requestErrorMessage(err,"actualizar el teléfono"));}
+    finally{terminar(ac);}
+  }
+  useEffect(()=>{if(propio)consultar("getMiPerfil");},[]);
+  async function copiar(){
+    const ac=iniciar();if(!ac)return;
+    const validar=async()=>{
+      try{
+        const d=await api({action:"getTelefonoProfesional",token,profesionalId:id},{timeoutMs:READ_TIMEOUT_MS,signal:ac.signal});
+        if(ac.signal.aborted)throw new Error();
+        setFicha(d.ok?d:null);
+        if(d.ok&&d.telefono)return d.telefono;
+        setMensaje(d.ok?"Sin teléfono registrado":d.error);throw new Error();
+      }catch(err){if(!ac.signal.aborted)setFicha(null);throw err;}
+    };
+    const vigente=validar();
+    try{
+      // Keep the clipboard request in the click gesture on mobile Safari.
+      if(navigator.clipboard?.write&&window.ClipboardItem){
+        const texto=vigente.then(v=>new Blob([v],{type:"text/plain"}));
+        texto.catch(()=>{});
+        await navigator.clipboard.write([new ClipboardItem({"text/plain":texto})]);
+      }else await navigator.clipboard.writeText(await vigente);
+      if(!ac.signal.aborted)setMensaje("Número copiado.");
+    }catch{
+      const actual=await vigente.catch(()=>null);
+      if(!ac.signal.aborted&&actual){
+        try{
+          await navigator.clipboard.writeText(actual);
+          if(!ac.signal.aborted)setMensaje("Número copiado.");
+        }catch{if(!ac.signal.aborted)setMensaje("No se pudo copiar automáticamente. Puedes seleccionar el número.");}
+      }else if(!ac.signal.aborted)setMensaje(m=>m||"No se pudo verificar el acceso al teléfono.");
+    }finally{terminar(ac);}
+  }
+  const coincide=u=>`${u.nombre} ${u.id}`.toLowerCase().includes(buscar.trim().toLowerCase());
+  return <div style={s.modalBackdrop}>
+    <section role="dialog" aria-modal="true" aria-labelledby="titulo-telefono" style={s.modalCard}>
+      <h2 id="titulo-telefono" style={{fontSize:17,margin:"0 0 14px"}}>{propio?"Mi perfil":"Consultar teléfono"}</h2>
+      {!propio&&<>
+        <label style={s.label} htmlFor="buscar-telefono">Buscar profesional</label>
+        <input id="buscar-telefono" value={buscar} disabled={ocupado} onChange={e=>{setBuscar(e.target.value);setId("");setFicha(null);setMensaje("");}}/>
+        <label style={{...s.label,marginTop:8}} htmlFor="profesional-telefono">Profesional</label>
+        <select id="profesional-telefono" value={id} disabled={ocupado} onChange={e=>{setId(e.target.value);setFicha(null);setMensaje("");}}>
+          <option value="">Seleccionar</option>
+          {profesionales.filter(coincide).map(u=><option key={u.id} value={u.id}>{u.nombre} · {u.id}</option>)}
+        </select>
+      </>}
+      {ficha&&<div style={{marginTop:12,overflowWrap:"anywhere"}}>
+        <strong>{ficha.nombre}</strong>
+        {propio?<><p>{ficha.correo||"Sin correo registrado"}</p>
+          <label style={s.label} htmlFor="mi-telefono">Teléfono (opcional)</label>
+          <input id="mi-telefono" type="tel" autoComplete="tel" maxLength={40} disabled={ocupado} value={numero} onChange={e=>setNumero(e.target.value)}/>
+        </>:<p>{ficha.telefono||"Sin teléfono registrado"}</p>}
+      </div>}
+      {mensaje&&<p role="status">{mensaje}</p>}
+      {ocupado&&<p role="status">Procesando…</p>}
+      <div style={{...s.modalActions,flexWrap:"wrap"}}>
+        <button onClick={cerrar}>Cerrar</button>
+        {propio?(ficha?<button disabled={ocupado||numero===ficha.telefono} onClick={()=>consultar("guardarMiTelefono",{telefono:numero})}>Guardar teléfono</button>
+          :!ocupado&&<button onClick={()=>consultar("getMiPerfil")}>Reintentar</button>)
+          :<button disabled={ocupado||!id} onClick={()=>consultar("getTelefonoProfesional",{profesionalId:id})}>Ver ficha</button>}
+        {!propio&&ficha?.telefono&&<button disabled={ocupado} onClick={copiar}>Copiar número</button>}
+      </div>
+    </section>
+  </div>;
+}
+
 function CuadreDiario({token,actor,users}){
   const hoy=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota"}).format(new Date());
   const clave="psiq_caja_pendiente_"+actor;
